@@ -9,7 +9,7 @@ pgstore = { git = "https://github.com/MusabMahmoodh/neojac-postgres", rev = "v0.
 store = "pgstore"
 auth = "accounts"
 transport = "http"
-llm = "anthropic"
+llm = "openai"
 jobs = "process_jobs"
 schedule = "loop_schedule"
 limits = "memory_limits"
