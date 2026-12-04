@@ -2,9 +2,11 @@
 
 Google and GitHub sign-in. A button renders only for a way of signing in
 the server offers: lib/auth's `ssoWays` asks the account service what it
-offers and keeps the ways that send the browser elsewhere. The standard
-account service offers a user name and a password only, so no button shows
-until the place the server is built for provides one that does more.
+offers and keeps the ways that send the browser elsewhere. The account
+service offers GitHub where the server runs with a GitHub OAuth app's
+client ID and secret (`SSO_GITHUB_CLIENT_ID`, `SSO_GITHUB_CLIENT_SECRET`),
+and Google with a Google client's and the app's origin (`JAC_AUTH_ORIGIN`).
+The browser comes back signed in, to the page it left.
 
 ## PROVIDERS
 

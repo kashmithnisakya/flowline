@@ -21,8 +21,9 @@ Two overlapping first writes can leave two boxes, so readers merge every
 box and writers take the first.
 
 ------------------------------------------------------------- task readers
-Every predicate below is pushed into the store's query, so a reader loads
-only the rows it returns. The working set (open plus recently Done) is what
+Each reader below names the rows it wants in one graph reference. The store
+answers no query, so the filter is applied to the rows the reference walks.
+The working set (open plus recently Done) is what
 the pages render; the whole history is loaded only by the explicit history
 scopes of ListTasks (all_tasks, done_tasks, done_before) and by the
 one-off ensure_tallies. `since` and `cutoff` are ISO days compared as
@@ -564,7 +565,7 @@ passes, the last one primary). None when no project is active.
 
 ## page_filter_sets
 
-One page's saved sets, the page pushed into the store's query.
+One page's saved sets.
 
 ## responsibilities_on_step
 
@@ -596,7 +597,8 @@ that keeps a second move from queuing the same review again.
 
 Recompute a task's ai_state from its runs. `now` maps a run jid to the
 status this request (`stamp`) gave it, and a run queued in this request
-counts through ai_queued_at: a pushed query sees neither write yet.
+counts through ai_queued_at, so the answer never depends on a reader
+seeing this request's own writes.
 
 ## note_ai_outcome
 
@@ -613,8 +615,7 @@ Is the workspace's AI switch on? Off when no box was ever made.
 
 ## days_between
 
-Log days with `date` in [since, until], ISO strings. The date filter runs
-in the store's query, so a week costs the same however long the history.
+Log days with `date` in [since, until], ISO strings.
 
 ## day_entries
 
@@ -623,7 +624,7 @@ slice run in the store, so a page loads its own rows and no others.
 
 ## day_task_entries
 
-One task's entries under a day, the filter in the store's query.
+One task's entries under a day.
 
 ## day_import_lines
 
@@ -690,9 +691,8 @@ The same readers for one project, which a project-scoped walker visits.
 
 ## done_since_count
 
-How many Done tasks reached Done on or after `since`: len() of the pushed
-reference, which reads only those rows (a count in the store once
-jaseci-labs/jac#9416 lands).
+How many Done tasks reached Done on or after `since`: len() of the
+reference.
 
 ## tasks_on_step
 
@@ -708,9 +708,8 @@ window, or one on each side of it. The roadmap applies the exact span test.
 
 GitHub lookups by the machine key, per page of items rather than per
 workspace. `numbers` are the issue or PR numbers on the page: a short
-list is one query per number; a long one is one query over the numbers'
-range, kept to the page in Python. (A pushed `in` list would be one
-query, but the pinned formatter mangles `in` inside a filter.)
+list is one read per number; a long one is one read over the numbers'
+range, kept to the page in Python.
 
 ## tasks_by_pr_link
 

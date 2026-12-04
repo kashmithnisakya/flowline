@@ -2,63 +2,155 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-`AGENTS.md` covers the Jac CLI basics (`jac guide`, `jac check`, `jac browse`).
-This file covers what is specific to *this* app. **Read `jac guide <name>` before
-writing `.jac`**: the syntax looks like Python/JSX but is neither.
+`AGENTS.md` covers the neojac CLI basics (`neojac docs`, `neojac check`,
+`neojac browse`). This file covers what is specific to *this* app. **Read
+`neojac docs <page>` before writing `.jac`**: the syntax looks like Python/JSX
+but is neither, and neojac is a clean break from jaclang (the release the app
+was written for until December 2026).
 
 ## Commands
 
 ```bash
-jac check <file>                    # type-check + lint; run on every file you touch
-jac fmt --lintfix <file>            # format + auto-fix lint; CI enforces this (see Verification)
-jac run --no-dev main.jac           # production mode: app and API share one origin (:8000)
-jac run -w 1 main.jac               # dev mode with HMR: app on :8000, API on :8001 (see caveats below)
-jac run --no-takeover brand/logo.jac     # regenerate the logo into assets/brand/ (plain `jac run` fails on 0.37.14)
-jac run --no-takeover brand/social.jac   # draw the link preview card, assets/brand/og-image.png
-jac install --shadcn <name>         # add a UI primitive (writes components/ui/<name>.jac)
-jac scale deploy --dry-run --show-yaml main.jac   # render the k8s manifests (see Deploy sizing)
+neojac install                      # the PyPI and npm packages jac.toml lists
+neojac check flowline               # check the whole app: the server space and the site
+neojac fmt --fix .                  # format and apply the fixes; CI runs `neojac fmt --check .`
+neojac run flowline                 # build and serve at 127.0.0.1:8000 (data in .jac/data/flowline)
+neojac dev flowline                 # the same, rebuilding and restarting as you edit
+neojac build flowline               # dist/flowline-<os>-<arch>/{flowline,lib,pages}
+JAC_FLOWLINE_LISTEN=127.0.0.1:8000 JAC_FLOWLINE_DATA=$PWD/.gate-data \
+    dist/flowline-*/flowline        # serve the built program: the pages and the API on one origin
+neojac build flowline --place deploy/postgres   # the same program on Postgres (see deploy/postgres)
+neojac docs <page> | neojac docs search <text>  # the manual, and what defines a word or a diagnostic
 ```
 
-There is no test runner. Verification is a **hand-written API gate suite** plus
-**browser QA** (see below).
+Verification is a **hand-written gate suite** (`tests/smoke/`: four API gates
+and a Playwright browser gate) plus **browser QA** (see Verification below).
 
-### Running with SSO credentials
+### Running with credentials
 
-`.env` (gitignored) holds `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` and the
-`GITHUB_*` pair; `jac.toml` reads them via `${VAR}` interpolation.
+Nothing reads `.env` for the server: it reads the process environment, so
+export the file first.
 
 ```bash
 set -a; . ./.env; set +a
-unset DATABASE_HOST MONGODB_URI     # a stale mongo URI in the shell env aborts startup
-jac run --no-dev main.jac
+neojac build flowline && JAC_FLOWLINE_LISTEN=127.0.0.1:8000 dist/flowline-*/flowline
 ```
 
-`jac start` and `jac dev` were removed in jac 0.37: both hard-error with the
-`jac run` spelling. Serve flags go before the file (`jac run --port 3000 main.jac`).
-`[serve.workers] count = "2"` sizes the deployed pods, and dev mode (HMR) is
-single-process, so it refuses to start without `-w 1` or `JAC_SERVE_WORKERS=1`
-(`.env.example` carries it; CLI beats env beats jac.toml).
+`.env` (gitignored) holds the GitHub App's settings, `FLOWLINE_SECRETS_KEY`
+and the rest of what `.env.example` lists. The address is
+`JAC_FLOWLINE_LISTEN` (default `127.0.0.1:8000`) and the data directory
+`JAC_FLOWLINE_DATA`; a Postgres build reads `DATABASE_URL`.
 
 ### Server hygiene: do this before every restart
 
-A lingering `_bun/bun` child holds the API port, `jac run` then silently
-**drifts to the next port pair** (8002/8001 → 8005/8004 …), and every walker
-call from the browser hangs. Always:
+One program serves everything, so a restart is: stop the old process, start
+the new one, and read the startup line for the address. A build does not
+restart a running program, and a program left running keeps its port:
 
 ```bash
-pkill -f "jac run"; pkill -f "_bun/bun"; sleep 3
-for p in 8000 8001 8002 8003 8004 8005; do lsof -ti :$p | xargs kill -9 2>/dev/null; done
+lsof -ti tcp:8000 -sTCP:LISTEN | xargs kill 2>/dev/null
 ```
 
-Then read the actual port out of the startup log rather than assuming 8000.
+## What the move to neojac changed
+
+The sections below this one were written while the app ran on jaclang. What
+they say about the product and its data (the flow line, the board, tallies,
+tenant isolation, GitHub sync, the design system) still holds. What they say
+about the runtime is replaced by this list wherever the two disagree:
+
+- **Layout.** `archwire.jac` holds every import between the project's own
+  modules as a wire (`provider ++> consumer { names }`) and the two spaces:
+  `api` (native: `models`, `services.*`, `review.*`) and `site` (browser:
+  `main`, `pages.*`, `components.*`, `lib.*`), joined by `app flowline`. A
+  source has no `import` of a project module, no comment and no docstring:
+  every body sits in `impl/<module>.impl.jac` and every explanation in
+  `notes/<module>.md` beside it (`[fmt] notes = true`). There are no
+  placement pins and no `main.jac` import list; `main.jac` is the site's
+  entry only. Never set `human_mode` or `kind = "fixtures"` in `jac.toml`.
+- **Endpoints.** A walker tagged `:prot` (jaclang's `:protect`) is served at
+  `POST /__jac/spawn/api/<dotted.module>/<Walker>` with `{"fields": {...}}`
+  and answers `{"ok": true, "data": {"fields": {...}, "reports": [...]}}`;
+  the reports are at `data.fields.reports` when the walker declares a
+  `reports` field, else at `data.reports`. A walker whose reports are
+  undeclared reports JSON values only, so views inside its replies are
+  encoded. Accounts are `/__jac/auth/register`, `/__jac/auth/login` and
+  `/__jac/auth/me`; there is no `/walker/` and no `/user/me`.
+- **Accounts and the organization.** Sign-up registers a generated user name
+  (`usernameFor` in `lib/auth`: a user name is never an email address) with
+  the person's email and password, and people sign in with the email. The
+  account service keeps no profile and names an account by its user name, so
+  the email in the chrome is this browser's remembered copy. The
+  organization's name is an `Organization` node (`GetOrganization`,
+  `SaveOrganization`); `lib/session` still hands pages the old profile shape.
+  Google and GitHub sign-in are the account service's own: it offers
+  GitHub where the server runs with `SSO_GITHUB_CLIENT_ID` and
+  `SSO_GITHUB_CLIENT_SECRET`, and Google with `SSO_GOOGLE_CLIENT_ID`,
+  `SSO_GOOGLE_CLIENT_SECRET` and `JAC_AUTH_ORIGIN`; the callback is
+  `<origin>/__jac/auth/<github|google>`, and there is no `/auth/callback`
+  page. `components/auth/SsoButtons` draws a button for each way offered.
+  An account made that way is its own account, never joined to an email
+  one with the same address.
+- **No effects table and no runtime walker cache.** Nothing caches a walker
+  call for the browser, so `@effects`, `endpointEffects` and the stand-in
+  module are gone. `lib/workspace.jac`'s own 60 s cache remains, and the rule
+  that a roster write calls `forgetWorkspace()` before its refetch stands.
+- **Queries.** The store has no query language: a graph reference loads what
+  it names and filters in memory. Task history (`services/tasks/history`)
+  filters in memory; the tallies still answer the totals.
+- **The shared document store** (`gh_installations`, `gh_deliveries`,
+  `gh_repo_lists`, `ai_queue`, the leases) is nodes under `root.shared`
+  (`services/sharedindex`).
+- **The webhook** is a `@restspec` route that checks GitHub's signature
+  itself (`services/github/events`).
+- **Background work** (the GitHub sync, the AI runner) is `@schedule`
+  functions. A scheduled function runs on the thread that accepts requests,
+  so a tick only claims or writes and hands waiting work (GitHub, a model)
+  to a thread of its own. One process: there are no worker counts.
+- **The review engine** asks a workspace's own model through `review/model`,
+  since `by llm()` speaks to one model per deployment (the place names it:
+  `llm = "anthropic"` in `deploy/postgres/jac.toml`).
+- **`/metrics`** is served by the server behind basic auth with
+  `GRAFANA_ADMIN_PASSWORD`, and is not found while that is unset.
+- **Pages** are flat under `pages/` (no route groups); `pages/layout.jac`
+  guards the signed-in ones.
+- **Deploys.** `deploy/postgres` is a neojac place that provides `pgstore`
+  for the graph's store in the schema `flowline`. The Kubernetes sizing in
+  "Deploy sizing" below describes the jaclang deployment and has not been
+  carried over.
+
+### Client rules that differ from React habits (and from jaclang)
+
+- **State read after a write in the same handler is the value last shown.**
+  This includes a callee and anything after an `await` in the same handler.
+  Pass what was just chosen as an argument or keep it in a local; use a `Ref`
+  for a value another handler needs in the same tick (`pickedRef` on the
+  board and the flow line page). The "`has` state is a live cell" entry in
+  the gotchas below is jaclang's and is the opposite of this.
+- **Calling an `async def` only makes a coroutine.** Nothing runs until it is
+  awaited, and a browser space has no `asyncio`. `lib/run` is how the client
+  starts work: `launch(save())` runs one without waiting, `together([a(),
+  b()])` runs several and gives their results in order (each a `Kept`, read
+  `.value`), `shared(load())` is one load several callers await.
+- **A handler prop may be async.** Called as a statement its coroutine is
+  dropped silently, so a component calls one as `launch(onSave())`, or hands
+  it on as a value lambda (`lambda { onPick(id) }`, no `;`).
+- **A coroutine can be awaited once**, and a dict that settles through a
+  JavaScript promise comes back a plain object: hence `shared` and `Kept`.
+- **A missing dict key raises in the browser** (`d["k"]` on a dict without
+  `k`); test with `"k" in d`.
+- **Tailwind scans the sources named by the `@source` lines** at the top of
+  `styles/global.css`; a new top-level folder of pages or components needs
+  a line there or its classes are dropped from the bundle.
+- **An `impl` of an ability restates its event** (`impl W.answer with Root
+  entry { ... }`).
 
 ## Architecture
 
 Multi-tenant flow line and task tracker. **The account is the organization**:
-there is no `Organization` node. The organization's name (`org_name`) lives in
-the account profile at `GET`/`PATCH /user/me`: signup sends an empty profile
-and the setup wizard writes the name. The app asks for no personal name; the
-people it tracks are roster members.
+its name is the `Organization` node under the account's root
+(`GetOrganization`, `SaveOrganization` in `services/workspace`), which the
+setup wizard writes. The app asks for no personal name; the people it tracks
+are roster members.
 
 ### Server
 
@@ -143,19 +235,10 @@ people it tracks are roster members.
   `github` with `github.jac`, `events.jac`, `schedule.jac` (the scheduled
   sync, a function, not a walker) and `util.jac`) plus
   `services/util.jac` for shared server-only helpers. Every endpoint walker
-  is **`walker:protect`** (JWT-required); there are no `:pub` walkers. Since
-  jac 0.37.23 a plain `walker` or `def` is private: not served and not
-  callable from the client, so a new endpoint without `:protect` 404s and
-  its page fails to build (E5082). The `find_*` lookup bases and the
-  scheduled `sync_connected_workspaces` stay plain on purpose. **Keep walker ability
-  bodies inline, not in an `.impl.jac` annex**, still on jac 0.37.21: the endpoint
-  effect pass does not follow an ability body into an annex, so an annexed
-  walker is classified as a pure read, the client caches it, and a save no
-  longer invalidates anything (every write-then-refetch shows stale data;
-  `jac run` gives no error, only the browser gate catches it). Compare the
-  `endpointEffects` in the `/board` shell's `__jac_init__` to verify.
-  Filed as jaseci-labs/jac#9189; annex the bodies once a release carries
-  the fix and the pin moves.
+  is **`walker:prot`** (a signed-in caller only); there are no `:pub`
+  walkers, and a plain `walker` or `def` is not served. The `find_*` lookup
+  bases and the scheduled functions stay plain on purpose. Ability bodies sit
+  in the module's impl annex, like every other body.
   **A box-scoped walker visits, it does not read from the root.** Its
   `Root entry` ability only decides where to go: `visit [here-->[?:Members]]
   else { report []; }` for a read (a GET never makes a box), `visit
@@ -387,10 +470,9 @@ people it tracks are roster members.
 - **`constants.jac`**: `STATUSES`, `PRIORITIES`, `STEP_KINDS`, `KIND_COLORS`,
   `KIND_STATUS`, `STATUS_KIND` and `FLOW_LINE_TEMPLATES` as `glob`s shared by
   client dropdowns and server validation.
-- **`main.jac`**: entry point. **A walker missing from its import list 404s**,
-  and the entry module cannot use relative imports (`import from models {…}`,
-  not `.models`); modules under `services/` likewise import bare, by the
-  full dotted path (`import from services.tasks.tasks {…}`).
+- **`main.jac`**: the site's entry (`app`, and the stylesheet import). It
+  lists no walkers: `archwire.jac` puts `models`, `services.*` and `review.*`
+  in the `api` space, and a module names another only through a wire there.
 
 ### The flow line drives the board
 
@@ -576,20 +658,18 @@ if a section grows past one interval.
 
 ### Client
 
-File-based routing with route groups:
+File-based routing, one file a route, flat under `pages/`:
 
 | Path | File | Access |
 | --- | --- | --- |
-| `/` | `pages/(public)/index.jac` | public landing page |
-| `/login` | `pages/(public)/login.jac` | public; `?mode=signup` opens the signup tab |
-| `/auth/callback` | `pages/(public)/auth/callback.jac` | receives `?token=` from SSO |
-| `/flowlines`, `/board`, `/roadmap`, `/overview`, `/ai`, `/workspace`, `/setup` | `pages/(auth)/…` | auto-guarded |
-| `/github` | `pages/(auth)/github.jac` | the GitHub App's callback and setup URL: renders the Workspace page on its GitHub section |
+| `/` | `pages/index.jac` | public landing page |
+| `/login` | `pages/login.jac` | public; `?mode=signup` opens the signup tab |
+| `/flowlines`, `/board`, `/roadmap`, `/overview`, `/ai`, `/agent`, `/workspace`, `/setup` | `pages/<name>.jac` | signed in: the layout sends anyone else to `/login` |
+| `/github` | `pages/github.jac` | the GitHub App's callback and setup URL: renders the Workspace page on its GitHub section |
 
 - **`pages/layout.jac` is path-aware**: app chrome renders only for
   authenticated, non-public paths (`PUBLIC_PATHS`), otherwise the landing page
-  would show two navs. Do not add a `layout.jac` inside `(auth)/`: it
-  collides with the root layout. The chrome lives in `components/chrome/`:
+  would show two navs. The chrome lives in `components/chrome/`:
   a left sidebar at lg (1024px) and up (the workspace name, search, Overview,
   AI, the Projects list, then Ask, Workspace and the account card with the theme
   and Sign out), and below lg a header over a four-tab bar (Overview, Board, Ask,
@@ -794,6 +874,10 @@ File-based routing with route groups:
 
 ### Deploy sizing
 
+**This section describes the jaclang deployment (jac-scale, jachammer). None
+of it has been carried to neojac**: `jac.toml` has no `[apps]`, `[scale]` or
+`[serve]` tables now, and the review service runs inside the one program.
+
 Two apps: `[apps.flowline]` (`kind = "web-app"`, `entry-point = "main"`) and
 `[apps.pr_review]` (`kind = "service"`, `entry-point = "review.service"`), so
 a deploy runs three Deployments (gateway, `flowline`, `pr-review`); an
@@ -843,6 +927,11 @@ release the line had to be omitted entirely (jaseci-labs/jacBuilder#1806,
 fixed by its #1808); the platform now resolves either spelling to the file.
 
 ## Jac gotchas that have already cost real debugging time
+
+These were met on jaclang (0.34 to 0.38). Each is kept because the code still
+carries its defence; none has been checked again on neojac except where "What
+the move to neojac changed" above says otherwise, so test before relying on
+one.
 
 - **A computed key does not survive a dict-literal spread.** `{**form, key: v}`
   compiles to JS `{...form, key: v}`, a *literal* `"key"` property, so bound
@@ -1024,10 +1113,10 @@ totals must equal a brute-force pass over
 `ListTasks(scope="all")` each time. Run it after touching a tally write
 point or a reader.
 
-**Browser QA**: use `agent-browser`, and note that **`agent-browser type` does
-not reliably trigger React onChange** (it sets the value in a way React's
-tracker ignores, making working inputs look broken). Use `agent-browser
-keyboard type` for real key events. Assert on rendered text, not just
+**Browser QA**: `neojac browse` drives a browser (`open <url>`, `snapshot`,
+`click @e5`, `fill @e3 text`, `errors`, `console`, `network requests`,
+`screenshot`). `errors` and `console` keep what earlier pages said, so pass
+`--clear` before the step being judged. Assert on rendered text, not just
 coordinates: a stale `@eN` ref can produce a phantom pass.
 
 **Docs site** (`docs/`, MkDocs Material, published to GitHub Pages by
@@ -1037,49 +1126,36 @@ needs a `::: walker <Name>` line on its `docs/content/api/` page, or the
 strict build fails. Build with `mkdocs build -f docs/mkdocs.yml --strict`.
 
 **CI** (`.github/workflows/ci.yml`) runs on every PR and on pushes to
-`main`/`dev`. The `serve` job installs the pinned jac, runs `jac install`,
-asserts the deploy dry run would build the client bundle with two workers
-(`tests/smoke/deploy_gate.py`), boots `jac run --no-dev` and drives it:
-`tests/smoke/api_gate.py` (shell, bundle, register, login, walkers, a
-concurrent burst), `tests/smoke/webhook_gate.py` (the GitHub integration end
-to end against `tests/smoke/github_stub.py`, a local stand-in for the few
-GitHub endpoints the app calls: the connect round trip binds the
-installation, the poll back-fills, signed deliveries are queued by the
-receiver and applied by the drain, three workspaces stay isolated; the App
-env and `GITHUB_API_BASE` / `GITHUB_WEB_BASE` come from the workflow, no
-secrets) and `tests/smoke/browser_gate.py` (Playwright: sign up, finish the
-three-step setup on the Simple template, land on the board with the new-task
-sheet open and the template's steps applied, create a task and see its row
-survive a reload, render the flow line, roadmap and overview, then land on
-GitHub's install redirect against the stub and
-check the page finishes it with exactly one `CompleteGithubInstall` request). The `jac` job runs
-`jac fmt --check --lintfix` over every tracked `.jac` except
-`components/ui/` (registry copies get rewritten by `jac install --shadcn`),
-`jac check --lint`, then a per-file `jac check`, all with the jac release
-pinned in `jac.toml`. **Format with that exact version.** Release lines
-disagree on line breaking, so a dev-build `jac` on PATH can produce output CI
-rejects. Get the pinned binary
-with `curl -fsSL https://raw.githubusercontent.com/jaseci-labs/jaseci/main/scripts/install.sh | bash -s -- --version <pin>`
-(lands in `~/.local/bin/jac`), then `~/.local/bin/jac fmt --lintfix <paths>`.
-`jac check main.jac` does not surface errors in imported modules, which is why
-CI checks each file; the type-check step runs twice on purpose (0.34.x reported
-cold-cache E5082 false positives that a seeded `.jac/cache` cleared; the
-warm-up is kept as cheap insurance). `jac check` cannot see client codegen
-failures either: only `jac run` (the bundle build) reports a walker module
-that lowered into the client, so boot the app after touching imports or pins.
+`main`/`dev`, with the neojac release named by `NEOJAC_VERSION` in the
+workflow. The `check` job runs `neojac install`, `neojac check flowline` and
+`neojac fmt --check .`. The `serve` job runs twice, on the standard store (a
+SQLite file) and on Postgres 17 through the place in `deploy/postgres`: it
+builds the program, starts it with `tests/smoke/serve.sh` beside
+`tests/smoke/github_stub.py` (a local stand-in for the few GitHub endpoints
+the app calls; the App env and `GITHUB_API_BASE` / `GITHUB_WEB_BASE` come
+from the workflow, no secrets) and drives it: `tests/smoke/api_gate.py`
+(register, sign in, walkers, tally parity, log and history paging, saved
+filter sets, the AI settings, a concurrent burst), `webhook_gate.py` (the connect round trip, the back-fill, signed
+deliveries queued by the receiver and applied by the drain, three workspaces
+kept apart, the scheduled pass), `automation_gate.py` (entry rules and the
+label, merge and review triggers), `agents_gate.py` (AI responsibilities,
+the runner, a server killed mid review) and `browser_gate.py` (Playwright:
+sign up, finish the three-step setup on the Simple template, create a task
+and see its row survive a reload, the flow line, roadmap and overview, the
+workspace cache, the AI switch, an Ask proposal, then GitHub's install
+redirect against the stub with exactly one `CompleteGithubInstall`). Each
+gate account names a client address of its own in `X-Gate-Client`, which the
+gated server reads (`JAC_TRANSPORT_CLIENT_HEADER`), so the registration limit
+counts them apart. **Format with the release CI installs**: the formatter's
+output is the release's. `neojac check flowline` checks every module of both
+spaces at once, but it does not bundle the site: `neojac build flowline` is
+what reports a page that fails in Vite, so build after touching wires or a
+page's imports of npm packages.
 
-**SSO**: the HMR dev server (`jac run main.jac`) has not proxied `/sso` to
-the API (only `/walker`, `/user`, `/function`, `/graph`, `/admin`, `/static`,
-`/assets`, `/docs`, `/introspect`), so exercise SSO with `jac run --no-dev`. The initiate
-endpoint requires a `client_callback` query param, which `jacSsoLogin` does not
-send, so `components/auth/SsoButtons.jac` builds the URL itself. It also finds
-the configured providers by following `GET /sso/{platform}/callback`, which
-redirects to `[scale.sso] client_auth_callback_url` with
-`?error=SSO_NOT_CONFIGURED` when a provider has no credentials (`${VAR:-}` in
-`jac.toml` keeps an unset pair empty). A missing `client_auth_callback_url`,
-or a `HOST` that does not match the served origin, therefore hides both
-buttons. The answer is cached (`flowline-sso` in localStorage) and probed
-again once per tab, so check a config fix in a new tab.
+**Sign-in with Google or GitHub**: see "Accounts and the organization"
+above for the variables. `components/auth/SsoButtons` caches what the
+server offers (`flowline-sso` in localStorage) and asks again once per tab,
+so check a config fix in a new tab.
 
 ## Repo conventions
 

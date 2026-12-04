@@ -1,9 +1,8 @@
 # insights
 
 Deterministic workspace insights: the Snapshot every assistant answer is
-built on, exact answers for the Overview, no LLM here. NEVER nest `root spawn`
-in this module: a nested walker's reports come back EMPTY and leak into the
-outer walker (jac 0.35.1). Everything traverses `[root-->]` directly.
+built on, exact answers for the Overview, no LLM here. Nothing here spawns
+a walker: everything traverses `[root-->]` directly.
 
 ------------------------------------------------------------------ view objs
 

@@ -1,9 +1,9 @@
 # schedule
 
-The scheduled GitHub sync. Every SYNC_INTERVAL_SECONDS one worker (the
-runtime's own sched: lease picks it across workers and pods) walks the
-gh_installations index and runs one SyncGithub(auto=True) pass in each bound
-workspace's own root, so no page load waits on GitHub. A per-workspace lease
+The scheduled GitHub sync. Every SYNC_INTERVAL_SECONDS a pass, on a thread
+of its own, walks the gh_installations index and runs one
+SyncGithub(auto=True) in each bound workspace's own root, so no page load
+waits on GitHub and no request waits on a pass. A per-workspace lease
 keeps two passes apart and yields to a manual sync. A tick takes at most
 FLOWLINE_SYNC_MAX_WORKSPACES of them, oldest pass first, so a long pass
 delays the rest by a tick instead of blocking them.

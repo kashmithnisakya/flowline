@@ -3,8 +3,9 @@
 A board that follows the flow line your team actually uses, and a written daily
 log it fills in for you. For teams that hate status meetings.
 
-Built entirely in [Jac](https://www.jaseci.org/) (graph-native backend plus a
-JSX/React client) with [jac-shadcn](https://github.com/jaseci-labs/jaseci) UI.
+Built entirely in [Jac](https://www.jaseci.org/) on
+[neojac](https://github.com/jaseci-labs/neojac): a graph-native server and a
+JSX/React client with shadcn-style UI, compiled into one program.
 
 **Documentation:** <https://kashmithnisakya.github.io/flowline/> covers running
 it, the data graph, every API walker and deploying with jachammer (sources in
@@ -79,35 +80,47 @@ is why renaming a step never changes how anything behaves.
 - **Light and dark**, chosen under Workspace, Preferences (or the account menu)
   or followed from your device
 
-## Install Jac
+## Install neojac
 
-Jac ships as a single native binary. No Python, pip or Node required up front:
+neojac ships as a single native binary, with its own Python and Node:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jaseci-labs/jaseci/main/scripts/install.sh | bash
+curl -fsSL https://github.com/jaseci-labs/neojac/releases/latest/download/install.sh | bash
 ```
 
-Run `jac` afterwards to confirm it is on your PATH.
+Run `neojac --version` afterwards to confirm it is on your PATH. `jac.toml`
+says which releases the app is written for (`neojac = "0.5"`), and CI names
+the exact one it runs.
 
 ## Run the app
 
 ```bash
-jac install                 # dependencies (Python + npm) from jac.toml
-jac run --no-dev main.jac   # serve at http://localhost:8000
+neojac install            # the PyPI and npm packages jac.toml lists
+neojac run flowline       # build the app and serve it at http://127.0.0.1:8000
 ```
 
-Use `jac run -w 1 main.jac` for hot reload while developing (app on :8000, API on :8001; hot reload needs a single worker).
+While developing, `neojac dev flowline` rebuilds and restarts the app as you
+edit. `neojac build flowline` writes the program to
+`dist/flowline-<os>-<arch>/`, to be run anywhere: `dist/flowline-*/flowline`.
 
-Copy `.env.example` to `.env` and fill in what you need. Everything in it is
-optional: without `OPENAI_API_KEY` the app runs fine and only the assistant is
-unavailable, and leaving a Google or GitHub pair empty simply hides that
-sign-in button.
+The program serves the pages and the API on one address:
+`JAC_FLOWLINE_LISTEN` names another (`JAC_FLOWLINE_LISTEN=0.0.0.0:9000`), and
+`JAC_FLOWLINE_DATA` the directory its data is kept in. A plain build keeps
+the data in a SQLite file; `neojac build flowline --place deploy/postgres`
+builds the same program for Postgres, which then reads `DATABASE_URL` (the
+steps are in `.github/workflows/ci.yml` and the docs).
+
+Copy `.env.example` to `.env`, fill in what you need and export it before
+starting the program (`set -a; . ./.env; set +a`): the server reads its
+environment, not the file. Everything in it is optional: without
+`OPENAI_API_KEY` the app runs fine and only the assistant is unavailable,
+and leaving a Google or GitHub pair (`SSO_*`) empty simply hides that sign-in
+button. People can always sign up with an email and a password.
 
 ## Connecting GitHub
 
-The GitHub page needs its own **GitHub App**, which is separate from the GitHub
-sign-in button. Signing in with GitHub only proves who someone is: the runtime
-discards that OAuth token, so reading issues and pull requests needs a
+The GitHub page needs its own **GitHub App**, which is separate from the
+way people sign in to Flowline: reading issues and pull requests needs a
 credential of its own.
 
 Create one at <https://github.com/settings/apps/new>:
@@ -131,8 +144,8 @@ Generate a private key, then set `GITHUB_APP_ID`, `GITHUB_APP_SLUG`,
 (see `.env.example` for the base64 one-liner) and `GITHUB_APP_WEBHOOK_SECRET`,
 the same secret you gave the webhook. Leave any of the first five empty and
 the GitHub page says GitHub is not set up on this server instead of failing;
-leave the webhook secret empty and the server refuses to start, since the
-receiver would have nothing to verify deliveries against. An App registered
+leave the webhook secret empty and every delivery is refused, since the
+receiver has nothing to verify one against. An App registered
 with the older `<HOST>/workspace?tab=github` URLs still works: that link
 forwards to `/github` with its query intact.
 
@@ -141,8 +154,8 @@ one-hour installation token in memory and drops it.
 
 ### What syncs live
 
-GitHub posts each change to `/webhook/GithubEvent`. The runtime checks the
-signature before any app code runs, and the receiver only queues the delivery:
+GitHub posts each change to `/webhook/GithubEvent`. The receiver checks the
+signature before it reads anything else, and then only queues the delivery:
 it never calls GitHub and never touches a workspace. An open board applies its
 own queue every 20 seconds, so a card appears or moves without a reload, and
 the GitHub page's connection strip shows "Live · last event N ago". What lands

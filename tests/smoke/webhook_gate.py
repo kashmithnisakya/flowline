@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for the GitHub integration against a running `jac run --no-dev`
+"""Smoke test for the GitHub integration against a running `neojac run flowline`
 server whose GITHUB_API_BASE / GITHUB_WEB_BASE point at github_stub.py: the
 real connect round trip binds the installation, the poll back-fills the
 stub's issues, and signed deliveries to /webhook/GithubEvent are queued by

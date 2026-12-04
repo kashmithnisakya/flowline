@@ -110,8 +110,7 @@ are this workspace's own data, not GitHub's.
 
 ## DisconnectGithub.disconnect
 
-Not `drop`: jac 0.36.1's instrument_drops pass reserves `inst` and an
-ability named drop collides with it, 422ing the endpoint (issue #123).
+Named `disconnect`, not `drop`, since issue #123.
 
 ## ListGithubRepos.query
 
