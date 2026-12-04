@@ -153,8 +153,8 @@ Statuses
     for how steps map onto statuses.
 
 Webhooks
-:   `GithubEvent` is served at `/webhook/GithubEvent`, never `/walker/`, and
-    is authenticated by GitHub's signature instead of a JWT. See
+:   GitHub's deliveries go to `/webhook/GithubEvent`, a route of its own, and
+    are authenticated by GitHub's signature instead of a token. See
     [Webhooks](webhooks.md).
 
 ## Try it in the browser
