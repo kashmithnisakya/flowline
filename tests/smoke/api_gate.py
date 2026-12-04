@@ -866,6 +866,15 @@ def main() -> int:
     rows = reports[0] if reports and isinstance(reports[0], list) else reports
     check("ListProjects on a fresh account is empty", status == 200 and rows == [], f"{status} {payload}")
 
+    # The accounts plugin keeps no profile, so the workspace's name is the app's.
+    check("GetOrganization on a fresh account has no name", report("GetOrganization").get("name") == "")
+    saved = report("SaveOrganization", {"name": "  CI Org  "})
+    check("SaveOrganization trims the name and GetOrganization reads it back",
+          saved.get("name") == "CI Org" and report("GetOrganization").get("name") == "CI Org", str(saved))
+    cut = report("SaveOrganization", {"name": "x" * 200})
+    check("SaveOrganization cuts a name at 120 characters", len(cut.get("name", "")) == 120, str(len(cut.get("name", ""))))
+    report("SaveOrganization", {"name": "CI Org"})
+
     status, payload, reports = walker("SaveProject", {"name": "CI Project", "description": "smoke"})
     project = reports[0] if reports else {}
     project_id = str(find_key(project, "id", "__jid") or "")

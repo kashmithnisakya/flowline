@@ -48,3 +48,13 @@ so a project from before the tallies existed is filled here, once.
 Everything a page needs beside its own data, in one read: the lists
 BoardSnapshot carries with `with_workspace`, the flow line's name and
 template key, and the GitHub connection view. No GitHub call.
+
+## Organization
+
+The workspace's own name. An account is the organization, and the accounts
+plugin keeps no profile, so the name is a node on the caller's root.
+
+## SaveOrganization.keep
+
+The first save makes the node; a name is cut at ORG_NAME_MAX characters.
+

@@ -51,7 +51,7 @@ def clean_canvas(raw: Canvas) -> Canvas;
 
 walker:prot SaveAgentCanvas {
     has agent_id: str = "",
-        canvas: Canvas = Canvas();
+        canvas: Canvas = Canvas(nodes=[], edges=[]);
 
     can start with Root entry;
 

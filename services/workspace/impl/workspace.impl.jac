@@ -68,3 +68,25 @@ impl read_workspace(holder: Root) -> WorkspaceView {
 impl GetWorkspace.gather with Root entry {
     report read_workspace(here);
 }
+
+impl organization_of(holder: Root) -> Organization | None {
+    found = [holder --> [?:Organization]];
+    return found[0] if found else None;
+}
+
+impl GetOrganization.read with Root entry {
+    kept = organization_of(here);
+    report OrganizationView(name=kept.name if kept is not None else "");
+}
+
+impl SaveOrganization.keep with Root entry {
+    said = self.name.strip()[:ORG_NAME_MAX];
+    kept = organization_of(here);
+    if kept is None {
+        made = Organization(name=said);
+        here ++> made;
+    } else {
+        kept.name = said;
+    }
+    report OrganizationView(name=said);
+}

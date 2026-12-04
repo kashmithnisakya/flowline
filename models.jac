@@ -15,9 +15,9 @@ obj CheckItem {
 obj CanvasNode {
     has id: str,
         kind: str,
+        cfg: dict[str, str],
         x: int = 0,
-        y: int = 0,
-        cfg: dict[str, str] = {};
+        y: int = 0;
 }
 
 obj CanvasEdge {
@@ -27,8 +27,16 @@ obj CanvasEdge {
 }
 
 obj Canvas {
-    has nodes: list[CanvasNode] = [],
-        edges: list[CanvasEdge] = [];
+    has nodes: list[CanvasNode],
+        edges: list[CanvasEdge];
+}
+
+node Organization {
+    has name: str = "";
+}
+
+obj OrganizationView {
+    has name: str = "";
 }
 
 node Project {
@@ -203,7 +211,7 @@ node Agent {
         rules: str = "",
         model: str = "",
         enabled: bool = False,
-        canvas: Canvas = Canvas(),
+        canvas: Canvas = Canvas(nodes=[], edges=[]),
         created_at: str = "",
         updated_at: str = "";
 }
