@@ -19,8 +19,8 @@ and runs on the workspace's **own** model key. Sources:
 !!! warning "Bring your own key"
 
     Agent runs never use Flowline's `OPENAI_API_KEY`. The runner opens the
-    workspace's key, passes it with the call to the review service, and the
-    service holds it for that call only. A key is sealed with
+    workspace's key, passes it with the call to the review engine, and the
+    engine holds it for that call only. A key is sealed with
     `FLOWLINE_SECRETS_KEY` before it is stored, is never reported (only its last
     four characters are), and never appears on a run. Tokens used count against
     the workspace's daily token budget.

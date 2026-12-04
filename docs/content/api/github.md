@@ -141,9 +141,9 @@ or `{"ok": false, "error": "not_found" | "project_required" | "not_connected", .
   pull requests.
 
 ```bash
-curl -X POST $BASE/walker/ImportIssues -H "Authorization: Bearer $TOKEN" \
+curl -X POST $API/services.github.github/ImportIssues -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"repo_id": "<repo-id>", "numbers": [41, 42, 57], "status": "Backlog"}'
+  -d '{"fields": {"repo_id": "<repo-id>", "numbers": [41, 42, 57], "status": "Backlog"}}'
 ```
 
 ::: walker CreateIssueFromTask h3
@@ -198,7 +198,7 @@ the card leaves Done.
 
 One bounded increment of the reconcile poll: drain the webhook queue, then read
 each tracked repo's issues and pull requests updated since its cursor. The
-server [schedule](../deploy/operations.md#the-scheduled-github-sync) runs it
+server [schedule](../concepts/github-sync.md#the-reconcile-poll) runs it
 with `auto: true` every 5 minutes per connected workspace; the Sync buttons run
 it by hand, which also holds the workspace's sync lease for 4 minutes so the
 schedule stays out of the way.

@@ -9,9 +9,9 @@ and switches on through environment variables.
 
 | Need | Why |
 | --- | --- |
-| macOS or Linux with `bash` and `curl` | The Jac installer is a shell script that downloads a native binary |
-| `git` | To clone the repo (and jachammer bundles the tracked files) |
-| Nothing else | The `jac` binary bundles its own Python runtime, and `jac install` fetches the npm packages the client needs |
+| macOS or Linux with `bash` and `curl` | The neojac installer is a shell script that downloads a native binary |
+| `git` | To clone the repo |
+| Nothing else | `neojac` carries its own CPython and Node, and `neojac install` fetches the Python and npm packages `jac.toml` lists |
 
 !!! tip "Optional credentials"
 
@@ -23,41 +23,41 @@ and switches on through environment variables.
 
 ## Quickstart
 
-1.  **Install the pinned Jac release**
+1.  **Install neojac**
 
     ```bash
-    curl -fsSL https://raw.githubusercontent.com/jaseci-labs/jaseci/main/scripts/install.sh \
-      | bash -s -- --version {{ jac_version }}
+    curl -fsSL https://github.com/jaseci-labs/neojac/releases/latest/download/install.sh \
+      | bash -s -- --version 0.5.9
     ```
 
-    `{{ jac_version }}` is the release pinned in `jac.toml`. CI formats, checks
-    and deploys with exactly that version, so match it locally.
-    See [Install Jac](install-jac.md).
+    `jac.toml` says which release line the project is written for
+    (`neojac = "{{ jac_version }}"`), and CI formats, checks and builds with
+    the exact release named by `NEOJAC_VERSION` in
+    `.github/workflows/ci.yml`, so match that one locally.
+    See [Install neojac](install-jac.md).
 
 2.  **Clone and install dependencies**
 
     ```bash
     git clone https://github.com/kashmithnisakya/flowline.git
     cd flowline
-    jac install
+    neojac install
     ```
 
-3.  **Configure and serve**
+3.  **Build and serve**
 
     ```bash
-    cp .env.example .env
-    echo "GITHUB_APP_WEBHOOK_SECRET=$(openssl rand -hex 32)" >> .env
-    set -a; . ./.env; set +a
-    jac run --no-dev main.jac
+    neojac run flowline
     ```
 
-    The GitHub webhook receiver refuses to boot with an empty secret and the
-    template leaves it empty, so the second line sets a random one. Any value
-    works until you [connect a real GitHub App](github-app.md).
+    The first build compiles the server and bundles the client, then prints
+    `listening on http://127.0.0.1:8000/`. Nothing has to be configured for a
+    first run; [Configuration](configuration.md) lists what each environment
+    variable switches on.
 
 4.  **Sign up**
 
-    Open <http://localhost:8000> and choose **Sign up**. The three-step setup
+    Open <http://127.0.0.1:8000> and choose **Sign up**. The three-step setup
     names the workspace and its first project, adds people (or skips), and
     picks how work moves; the board then opens with a new task ready to type.
 
@@ -67,8 +67,8 @@ and switches on through environment variables.
 
 -   :material-console:{ .lg .middle } **[Run locally](run-locally.md)**
 
-    Production versus hot-reload mode, ports, the local database and the
-    server hygiene that saves an afternoon.
+    Running the built program or working on it with rebuilds, the address,
+    where the data is kept, and running on Postgres.
 
 -   :material-tune-variant:{ .lg .middle } **[Configuration](configuration.md)**
 

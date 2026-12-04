@@ -47,9 +47,9 @@ with the filters as stored. `set_id` is kept only when it names one of this
 account's board sets; anything else stores `""`.
 
 ```bash
-curl -X POST $BASE/walker/SetBoardFilters -H "Authorization: Bearer $TOKEN" \
+curl -X POST $API/services.filters.filters/SetBoardFilters -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"filters": {"assignee": "<member-id>", "priority": "High"}, "set_id": ""}'
+  -d '{"fields": {"filters": {"assignee": "<member-id>", "priority": "High"}, "set_id": ""}}'
 ```
 
 ::: walker SaveFilterSet

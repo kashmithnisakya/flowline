@@ -14,8 +14,8 @@ hide:
 
     ---
 
-    Install the pinned Jac binary, pull dependencies and serve the app on
-    `localhost:8000` in a few minutes.
+    Install neojac, pull dependencies and serve the app on
+    `127.0.0.1:8000` in a few minutes.
 
     [:octicons-arrow-right-24: Get started](get-started/index.md)
 
@@ -37,14 +37,14 @@ hide:
 
     [:octicons-arrow-right-24: API reference](api/index.md)
 
--   :material-cloud-upload-outline:{ .lg .middle } **Deploy with jachammer**
+-   :material-cloud-upload-outline:{ .lg .middle } **Deploy**
 
     ---
 
-    Preview and production deploys, environment variables, domains, rollbacks
-    and the sizing rules that keep the pods healthy.
+    One program beside Postgres, configured by environment variables, and
+    the notes from the earlier jachammer deployment.
 
-    [:octicons-arrow-right-24: Deploy](deploy/jachammer.md)
+    [:octicons-arrow-right-24: Deploy](deploy/index.md)
 
 </div>
 
@@ -94,8 +94,10 @@ the standup note is already there. Dated tasks are followed on a roadmap.
 
 ## How the pieces fit
 
-flowline is one Jac project. The same `jac run` process serves the React client
-and the walker API, and persists a graph per account in Postgres.
+flowline is one Jac project, built by neojac into one program. That program
+serves the React client and the walker API, and keeps a graph per account in
+its store: a SQLite file by default, Postgres when it is built for the
+Postgres place.
 
 ```mermaid
 flowchart LR
@@ -103,17 +105,17 @@ flowchart LR
     gh["GitHub"]
     ui ~~~ gh
 
-    subgraph server["jac run"]
+    subgraph server["flowline (one program)"]
         direction TB
-        api["/walker/*<br/><small>services/</small>"]
-        auth["/user/* and /sso/*<br/><small>accounts, sign-in</small>"]
+        api["/__jac/spawn/api/*<br/><small>services/</small>"]
+        auth["/__jac/auth/*<br/><small>accounts, sign-in</small>"]
         hook["/webhook/GithubEvent<br/><small>signature-checked</small>"]
     end
 
-    llm["LLM via byLLM"]
-    db[("Postgres<br/><small>a graph per account</small>")]
+    llm["Model via by llm()"]
+    db[("Store<br/><small>a graph per account</small>")]
 
-    ui -- "JWT" --> api
+    ui -- "session token" --> api
     ui -- "login" --> auth
     gh -- "deliveries" --> hook
     api -- "snapshot" --> llm
@@ -127,10 +129,10 @@ the webhook receiver only queues, and each workspace applies its own queue.
 
 | You want to | Start here |
 | --- | --- |
-| Run the app on your machine | [Install Jac](get-started/install-jac.md), then [Run locally](get-started/run-locally.md) |
+| Run the app on your machine | [Install neojac](get-started/install-jac.md), then [Run locally](get-started/run-locally.md) |
 | Turn on Google or GitHub sign-in | [Single sign-on](get-started/sso.md) |
 | Connect a GitHub App | [Connect GitHub](get-started/github-app.md) |
 | Build against the API | [API overview](api/index.md) |
 | Learn the stored graph | [Data graph](concepts/data-graph.md) |
-| Ship a preview or production build | [Deploy with jachammer](deploy/jachammer.md) |
+| Ship a build | [Deploy](deploy/index.md) |
 | Change the code | [Contributing](contributing/index.md) and [Jac gotchas](contributing/jac-gotchas.md) |

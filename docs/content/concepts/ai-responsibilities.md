@@ -3,8 +3,8 @@
 A role can hand part of its work to an AI model. Code review is the first
 such responsibility: when a task lands on one of the role's steps, the
 linked pull request is reviewed and the review is posted on GitHub. Runs are
-jobs in the workspace's own graph, and a separate review service does the
-model calls.
+jobs in the workspace's own graph, and the review engine (`review/`) does the
+model calls, each review on a thread of its own.
 { .fl-lede }
 
 ```mermaid
@@ -13,7 +13,7 @@ flowchart LR
     run[("AgentRun<br/><small>queued</small>")]
     idx[("ai_queue")]
     runner["run_ai_reviews<br/><small>scheduled, every 30 s</small>"]
-    svc["pr-review service<br/><small>its own pod</small>"]
+    svc["Review engine<br/><small>review/, a thread per run</small>"]
     gh["GitHub"]
     llm["Model provider"]
 
@@ -65,9 +65,10 @@ responsibility is queued at a time.
 
 ## What a run does
 
-The runner claims due runs per workspace under a lease, so two pods never
-review the same run. It then calls the review service outside any
-transaction:
+The runner claims due runs per workspace under a lease, so two instances of
+the app never review the same run. Each review is then asked for on a thread
+of its own, so no request waits on GitHub or the model, and its answer is
+written onto the run by the runner's next pass:
 
 1. Read the pull request. A closed one is skipped, and so is a head commit
    this responsibility has already reviewed.
@@ -88,13 +89,13 @@ it is still on the step the run was queued for.
 | Status | Meaning |
 | --- | --- |
 | `queued` | Waiting for the runner, or for its backoff after a retryable failure. |
-| `running` | Claimed. A claim whose lease lapses (a pod died) is taken back. |
+| `running` | Claimed. A claim whose lease lapses (the server that held it stopped) is taken back. |
 | `done` | Reviewed and posted. |
 | `skipped` | Nothing to do: a closed PR, a commit already reviewed, a responsibility switched off or a task deleted. |
 | `failed` | GitHub refused (403: the App lacks *Pull requests: read and write*), GitHub is not connected, or the retries ran out. |
 | `cancelled` | Stopped from the task sheet. Nothing is posted for it. |
 
-A GitHub 5xx, a rate limit or an unreachable review service is retried with
+A GitHub 5xx, a rate limit or a model that did not answer is retried with
 backoff, up to three attempts. The task sheet shows the task's newest run, with
 the earlier ones a click away: what it found and a link to the review, plus
 **Retry** for a failed, skipped or cancelled run and **Cancel** for an open one.
@@ -134,10 +135,14 @@ tasks, people, projects and recent log lines.
 
 ## Where it runs
 
-The review service is a second Jac app in the same project (`[apps.pr_review]`
-in `jac.toml`, entry `review/service.jac`), deployed as its own pod. The
-runner calls it as an awaited bridge function, signed with
-`JAC_BRIDGE_TOKEN`. The service never reads a workspace graph: the runner
-passes the GitHub installation token with each call. Signals and the kill
-switch are on [Operations](../deploy/operations.md#ai-responsibilities), and
-the walkers are in the [API reference](../api/agents.md).
+The review engine is the `review/` modules of the server's own space, so it
+runs inside the one program. The runner (`run_ai_reviews` in
+`services/agents/runner.jac`) is a scheduled function: a pass only touches the
+graph, and each review it claims is asked for on a thread, at most four at a
+time. The engine never reads a workspace graph: the runner passes the GitHub
+installation token and the model settings with each call. A
+responsibility's review is answered by the server's own model
+(`OPENAI_API_KEY`); a review an [AI agent](../api/ai-agents.md) asks for uses
+the key its workspace saved.
+`FLOWLINE_AGENTS_PAUSED=1` stops the runner claiming runs. The walkers are in
+the [API reference](../api/agents.md).

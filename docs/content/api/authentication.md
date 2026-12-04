@@ -1,113 +1,144 @@
 # Authentication
 
-Accounts, tokens and sign-in are provided by the Jac runtime, not
-by flowline's walkers. One account is one organization, and its token is what
-scopes every walker call to that organization's graph.
+Accounts, sessions and sign-in are provided by the accounts plugin
+neojac builds into the server, not by flowline's walkers. One account is one
+organization, and its token is what scopes every walker call to that
+organization's graph.
 { .fl-lede }
 
 ## Register
 
 ```bash
-curl -X POST http://localhost:8000/user/register \
+curl -X POST http://127.0.0.1:8000/__jac/auth/register \
   -H "Content-Type: application/json" \
-  -d '{
-    "identities": [{"type": "email", "value": "lead@example.com"}],
-    "credential": {"type": "password", "password": "a-long-passphrase"},
-    "profile": {"org_name": "Acme Robotics"}
-  }'
+  -d '{"username": "lead-acme", "email": "lead@example.com", "password": "a-long-passphrase"}'
 ```
 
-`identities` is a **list** (email or username), and registration returns a
-`user_id`, not a token (HTTP 201). The optional `profile` holds the
-organization's details; the app's setup wizard writes `org_name` there if
-sign-up did not.
+Registering signs the caller in: the reply carries the session token.
 
 ```json
-{ "ok": true, "data": { "user_id": "550e8400-...", "message": "User registered successfully" } }
+{ "ok": true, "data": { "user": "lead-acme", "token": "<64 hex digits>" } }
 ```
+
+| Field | Rule |
+| --- | --- |
+| `username` | 3 to 32 of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or a digit, compared lowercased. It is never an email address. |
+| `email` | Optional. When given it must be an email address, and it is unique like the user name. |
+| `password` | At least 8 characters. |
+
+A refusal is `400` with the reason in `detail`, for example
+`that username or email is taken`.
+
+!!! note "What flowline's own sign-up sends"
+
+    The sign-up form asks for an email and a password only. The client makes
+    the user name itself, from the part of the email before the `@` plus six
+    random characters (`usernameFor` in `lib/auth.jac`), and registers it
+    together with the email. People then sign in with their email, which
+    `login` takes in place of the user name.
 
 ## Log in
 
 ```bash
-curl -X POST http://localhost:8000/user/login \
+curl -X POST http://127.0.0.1:8000/__jac/auth/login \
   -H "Content-Type: application/json" \
-  -d '{
-    "identity": {"type": "email", "value": "lead@example.com"},
-    "credential": {"type": "password", "password": "a-long-passphrase"}
-  }'
+  -d '{"username": "lead@example.com", "password": "a-long-passphrase"}'
 ```
 
-`identity` is a **single object** here. The response carries the JWT:
+`username` takes the user name or the account's email. The response carries
+the token:
 
 ```json
-{
-  "ok": true,
-  "data": { "user_id": "550e8400-...", "token": "eyJ...", "root_id": "a1b2c3d4...", "role": "user" }
-}
+{ "ok": true, "data": { "user": "lead-acme", "token": "<64 hex digits>" } }
 ```
 
 Send it on every walker call:
 
 ```http
-Authorization: Bearer eyJ...
+Authorization: Bearer <token>
 ```
 
-## The organization profile
+A wrong password and an unknown account are answered alike
+(`incorrect username or password`).
+
+## Sessions
 
 ```bash
-curl http://localhost:8000/user/me -H "Authorization: Bearer $TOKEN"
+curl http://127.0.0.1:8000/__jac/auth/me -H "Authorization: Bearer $TOKEN"
+curl -X POST http://127.0.0.1:8000/__jac/auth/logout -H "Authorization: Bearer $TOKEN"
 ```
 
-`GET /user/me` returns the account's identities, role and `profile`
-(credentials are never included). flowline's client wraps it in
-`lib/session.jac`, and updates the profile with `PATCH /user/me`, which merges
-the given keys into the existing profile:
+| Request | Reply's `data` |
+| --- | --- |
+| `GET /__jac/auth/` | What signing in takes: the fields to give and the ways (`register`, `login`, and `github` or `google` where they are set up) |
+| `GET /__jac/auth/me` | `{"user": ..., "checked": ..., "mails": ...}` for the token's account, or `401` for a caller no one knows |
+| `POST /__jac/auth/logout` | `null`; the session is ended |
+
+A token is 32 random bytes in hex, and the server keeps only its hash. A
+session lasts a week. There is no refresh call: sign in again when it ends.
+
+## Limits
+
+Attempts are counted in each 15 minutes, and one past the limit is answered
+`429` with a `Retry-After` header:
+
+| What | Limit |
+| --- | --- |
+| Sign-ins for one user name from one client address | 5 |
+| Sign-ins from one client address | 30 |
+| Registrations from one client address | 10 |
+
+A request's client is the address its connection came from. Behind a gateway
+that is the gateway's for every caller, so tell the server which header the
+gateway writes the real address into, with `JAC_TRANSPORT_CLIENT_HEADER`
+([Configuration](../get-started/configuration.md#where-the-app-is)).
+
+## The organization's name
+
+An account keeps no profile, so the organization's name is data in the
+account's own graph: one `Organization` node under its root. The setup wizard
+writes it and the Organization form in Workspace renames it.
+
+::: walker GetOrganization h3
+
+**Reports** one `OrganizationView`, `{"name": "..."}`. An account that never
+saved a name reports `""`, and the read creates nothing.
+
+::: walker SaveOrganization h3
+
+**Reports** the saved `OrganizationView`. The name is trimmed and cut at 120
+characters; the first save makes the node.
 
 ```bash
-curl -X PATCH http://localhost:8000/user/me \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"profile": {"org_name": "Acme Robotics"}}'
+curl -X POST $API/services.workspace.workspace/SaveOrganization \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"fields": {"name": "Acme Robotics"}}'
 ```
-
-Profile keys must match `^[a-zA-Z][a-zA-Z0-9_]{0,63}$`, values must be strings,
-numbers or booleans, and the whole profile is capped at 8 KB.
-
-## Refresh a token
-
-```bash
-curl -X POST http://localhost:8000/user/refresh-token \
-  -H "Content-Type: application/json" \
-  -d '{"token": "eyJ..."}'
-```
-
-Returns a new token with a fresh expiry, or `401` if the old one is invalid or
-expired.
 
 ## Single sign-on
 
+Google and GitHub sign-in are ways the accounts plugin offers when the server
+runs with that provider's OAuth client. They are done at the provider, so they
+have no JSON call of their own to start them: `GET /__jac/auth/` lists each
+with the address it sends the browser to.
+
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/sso/{google,github}/login?client_callback=<origin>/auth/callback` | Start sign-in; redirects to the provider |
-| `GET` | `/sso/{google,github}/register` | Same, for sign-up |
-| `GET` | `/sso/{google,github}/callback` | The provider's redirect target; ends by redirecting to `/auth/callback?token=<JWT>` |
+| `GET` | `/__jac/auth/{github,google}` | The provider's redirect target: a page of the server's own, which finishes the sign-in and returns to where the person left from |
+| `POST` | `/__jac/auth/{github,google}` | What that page posts: the provider's `code` and `state`, with what the tab kept. Answers a session like `login`. |
 
-An unconfigured provider answers `501`. Setup is on
+A provider that is not set up is not among the ways. Setup is on
 [Single sign-on](../get-started/sso.md).
 
 ## Other account endpoints
 
-The runtime also serves password and identity management. flowline's UI does
-not use these today, but they work against the same accounts:
-
-| Method | Path | Auth |
-| --- | --- | --- |
-| `PUT` | `/user/password` | Bearer |
-| `POST` | `/user/add-identity` | Bearer |
-| `POST` | `/user/send-verification` | Bearer |
-| `POST` | `/user/verify-identity` | Token in body |
-| `POST` | `/user/forgot-password` | None (always `200`) |
-| `POST` | `/user/reset-password` | Token in body |
+The plugin also serves a mailed link that checks an account's address
+(`/__jac/auth/check`) and one that sets a forgotten password
+(`/__jac/auth/forgot`, `/__jac/auth/reset`), and a sign-in for a program that
+shows no page (`/__jac/auth/device`). The mailed links exist only where the
+server is set up to send mail; flowline's UI offers none of them today, and
+the routes refuse with `this app mails no links` until mail is configured.
+`neojac docs apps/server` describes them.
 
 !!! note "Members are not accounts"
 

@@ -53,7 +53,7 @@ The response body is what GitHub's delivery log shows:
 | `unsupported` | Not a handled event (`detail` is `event.action`) |
 | `queued` | Inserted into `gh_deliveries` |
 | `duplicate` | This delivery id is already queued (a redelivery) |
-| `unavailable` | The docs store failed; `ok` is `false` but the status is still `200`, so use **Redeliver** |
+| `unavailable` | The store could not keep it; `ok` is `false` but the status is still `200`, so use **Redeliver** |
 
 Handled event kinds: `issues`, `pull_request`, `pull_request_review`,
 `sub_issues`, `installation` and `installation_repositories`.
@@ -81,7 +81,7 @@ CI drives this endpoint against a GitHub stand-in
 ```bash
 body='{"action":"opened","installation":{"id":1},"repository":{"full_name":"acme/docs"},"issue":{"number":7,"title":"Try it","state":"open","updated_at":"2026-09-15T08:00:00Z"},"sender":{"login":"octocat"}}'
 sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$GITHUB_APP_WEBHOOK_SECRET" | sed 's/^.* //')
-curl -X POST http://localhost:8000/webhook/GithubEvent \
+curl -X POST http://127.0.0.1:8000/webhook/GithubEvent \
   -H "Content-Type: application/json" \
   -H "X-GitHub-Event: issues" \
   -H "X-GitHub-Delivery: local-$(date +%s)" \

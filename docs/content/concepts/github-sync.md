@@ -9,8 +9,8 @@ page load calls GitHub.
 ```mermaid
 flowchart LR
     gh["GitHub"]
-    subgraph runtime["jac run"]
-        rx["GithubEvent<br/><small>system identity</small>"]
+    subgraph runtime["flowline"]
+        rx["GithubEvent<br/><small>a route, for no caller</small>"]
         drain["DrainGithubEvents<br/><small>every 20 s on a live, open board</small>"]
         sync["SyncGithub<br/><small>every 5 min per workspace, and Sync now</small>"]
     end
@@ -66,9 +66,10 @@ missing, but never takes over a row another workspace holds.
 
 ### The receiver
 
-`POST /webhook/GithubEvent` is checked by the runtime before any app code runs:
-body size (`413`), signature (`401`), and content type (`415` unless
-`application/json`). The walker then decides, in order:
+`POST /webhook/GithubEvent` is a route of its own (`github_event` in
+`services/github/events.jac`). It first checks the body's size (`413`), the
+signature (`401`) and that the signed body is JSON (`400`). Then it decides,
+in order:
 
 | Check | Response `outcome` |
 | --- | --- |
@@ -79,7 +80,7 @@ body size (`413`), signature (`401`), and content type (`415` unless
 | Not one of the handled event kinds | `unsupported` |
 | Inserted into the queue | `queued` |
 | Same delivery id already queued | `duplicate` |
-| The docs store failed | `unavailable` (with `ok: false`) |
+| The store could not keep it | `unavailable` (with `ok: false`) |
 
 The response body is what the App's delivery log shows. GitHub does not retry a
 failed delivery on its own; the **Redeliver** button does.
@@ -123,8 +124,16 @@ event's own time.
 
 `SyncGithub` runs on a **server schedule, every 5 minutes**, once per connected
 workspace in that workspace's own root (`sync_connected_workspaces` in
-`services/github/schedule.jac`; the [operations page](../deploy/operations.md#the-scheduled-github-sync)
-has the constants and the lease). Opening a page never triggers it. The pass
+`services/github/schedule.jac`). Opening a page never triggers it.
+
+| Setting | Value | Notes |
+| --- | --- | --- |
+| Interval | 300 s (`FLOWLINE_SYNC_INTERVAL_SECONDS`, 10 at the least) | The scheduled function wakes every 10 seconds, starts a pass once the interval has gone by and the last pass has ended, and runs the pass on a thread of its own. |
+| Workspaces per pass | 20 (`FLOWLINE_SYNC_MAX_WORKSPACES`, `0` for all) | Those whose last pass is oldest; the rest follow on the next passes. |
+| Per-workspace lease | `SYNC_LEASE_SECONDS`, 240 s | A `Lease` under the shared root; a pass that finds it held skips the workspace. |
+| Grace after connect | One interval | A workspace bound inside the last interval is left to its GitHub page; its first pass is the next one. |
+
+The pass
 polls on a cooldown: **every 15 minutes while deliveries are flowing** (one
 arrived in the last hour), **every tick otherwise**; a workspace nobody opens
 catches up all the same. **Sync now** in Workspace's GitHub section and the board's Sync button

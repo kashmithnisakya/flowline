@@ -29,10 +29,10 @@ unknown or foreign.
     changes `active`.
 
 ```bash
-curl -X POST $BASE/walker/SaveMember -H "Authorization: Bearer $TOKEN" \
+curl -X POST $API/services.roster.roster/SaveMember -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"first_name": "Priya", "last_name": "Raman", "roles": ["Model Pilot Engineer"],
-       "github_username": "priyar", "tags": ["backend"], "color": "amber"}'
+  -d '{"fields": {"first_name": "Priya", "last_name": "Raman", "roles": ["Model Pilot Engineer"],
+       "github_username": "priyar", "tags": ["backend"], "color": "amber"}}'
 ```
 
 `github_username` is how the GitHub sync assigns imported issues: an issue

@@ -1,49 +1,80 @@
 # Configuration
 
 flowline is configured in two places: environment variables for
-anything secret or per-deployment, and `jac.toml` for everything
-else. `jac.toml` pulls the variables in with `${VAR}`
-interpolation.
+anything secret or per-deployment, and the project's files (`jac.toml`,
+`archwire.jac` and the place in `deploy/postgres`) for everything else.
 { .fl-lede }
 
-## How interpolation works
+## How the environment is read
 
-`jac.toml` references variables such as `${GOOGLE_CLIENT_ID}` or
-`${HOST:-http://localhost:8000}`. The runtime resolves them from the process
-environment when it loads the file:
+The server reads its variables from the **process** environment, each one
+where it is used. The `.env` file is not read by anything: export it into the
+shell before starting the program.
 
-| Reference | Variable set (even to `""`) | Variable not set |
-| --- | --- | --- |
-| `${VAR}` | its value | the literal text `${VAR}` stays in place |
-| `${VAR:-fallback}` | its value | `fallback` |
+```bash
+set -a; . ./.env; set +a
+neojac run flowline
+```
 
-Three consequences worth remembering:
-
-- The `.env` file is **not** read by the runtime. Export it first:
-  `set -a; . ./.env; set +a`. On jachammer, the project's environment
-  variables play the same role.
-- An exported empty value really is empty. That is what makes the webhook
-  secret [refuse to boot](run-locally.md#load-the-environment) when the
-  template is sourced unchanged.
-- A deploy refuses a bare `${VAR}` that the pods will not receive (Jac
-  0.37.18+). On jachammer every key in the project's environment reaches the
-  pods, so set it there; optional values such as the SSO pairs use `${VAR:-}`.
+- Nothing is required. A variable left out or exported empty turns its feature
+  off; the table below says what the app does then.
+- A secret is never written in `jac.toml`. The settings neojac's own plugins
+  take (the model key, the sign-in clients, the database address) are read
+  from the environment where the program runs.
+- A variable is read by the running program, so a change needs a restart, not
+  a rebuild.
 
 ## Environment variables
 
+### Where the app is
+
+| Variable | Sets | If missing |
+| --- | --- | --- |
+| `JAC_FLOWLINE_LISTEN` | The address the app listens on, `host:port` | `127.0.0.1:8000` |
+| `JAC_FLOWLINE_DATA` | The directory the app keeps its data in (`graph.db`, `accounts.db`) | `.jac/data/flowline` in the project, as an absolute path fixed at build time |
+| `JAC_AUTH_ORIGIN` | Where callers reach the app, with the scheme (`https://flowline.example.com`): what a sign-in provider sends people back to | Google sign-in is not offered; GitHub sign-in uses the callback its OAuth app registers |
+| `JAC_TRANSPORT_CLIENT_HEADER` | The one header a gateway in front of the app writes each request's client address into | A request's client is the address its connection came from. Behind a gateway that is the gateway's for everyone, and the sign-in limits then count every caller together |
+
+### Features
+
 | Variable | Needed for | If empty or missing |
 | --- | --- | --- |
-| `HOST` | The public origin, **including the scheme** (`https://flowline.example.com`). Becomes the SSO host, the `/auth/callback` URL and the link preview image URL. | Falls back to `http://localhost:8000`. A value without a scheme breaks the sign-in round trip, and one that is not the origin the app is served from hides the sign-in buttons. |
-| `OPENAI_API_KEY` | The [assistant](../api/assistant.md) (byLLM reads it from the environment) | The app runs; the assistant answers "not available right now" and the server log says why. |
-| `LLM_MODEL` | Choosing the assistant's model | `gpt-4o-mini` |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | [Google sign-in](sso.md) | The sign-in page shows no Google button. |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | [GitHub sign-in](sso.md) (an OAuth app, not the GitHub App) | Same as Google. |
+| `OPENAI_API_KEY` | The [assistant](../api/assistant.md), and the reviews [AI responsibilities](../concepts/ai-responsibilities.md) ask for (an AI agent's review uses its workspace's own key) | The app runs; the assistant answers "not available right now" and the server log says why. |
+| `JAC_LLM_MODEL` | Another model than the one `jac.toml` names, for the assistant and those reviews | `gpt-4o-mini` |
+| `JAC_LLM_ADDRESS` | An OpenAI-compatible server other than OpenAI's | `https://api.openai.com/v1` |
+| `LLM_MODEL` | The model name a review reports when its responsibility names none. It does not choose the model that answers; `JAC_LLM_MODEL` does | `gpt-4o-mini` |
+| `SSO_GOOGLE_CLIENT_ID`, `SSO_GOOGLE_CLIENT_SECRET` | [Google sign-in](sso.md), together with `JAC_AUTH_ORIGIN` | The sign-in page shows no Google button. |
+| `SSO_GITHUB_CLIENT_ID`, `SSO_GITHUB_CLIENT_SECRET` | [GitHub sign-in](sso.md) (an OAuth app, not the GitHub App) | The sign-in page shows no GitHub button. |
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | The [GitHub integration](github-app.md) | The GitHub page says GitHub is not set up on this server instead of failing; `GithubStatus` names the missing ones. |
-| `GITHUB_APP_WEBHOOK_SECRET` | Verifying signed webhook deliveries | **Required.** Set but empty, the server refuses to boot. |
-| `GRAFANA_ADMIN_PASSWORD` | The Grafana admin in a Kubernetes deploy with monitoring | The monitoring stack falls back to a well-known default password. |
-| `JAC_SERVE_WORKERS` | Worker processes for `jac run` | `jac.toml` says `2`; hot-reload mode needs `1`. |
-| `GITHUB_API_BASE`, `GITHUB_WEB_BASE` | Pointing the integration at a stand-in (the CI stub) | `https://api.github.com` and `https://github.com` |
-| `JAC_DB_URL` | An external Postgres instead of the embedded one | The embedded local store |
+| `GITHUB_APP_WEBHOOK_SECRET` | Verifying signed webhook deliveries | Every delivery is answered `401`. |
+| `FLOWLINE_SECRETS_KEY` | Sealing each workspace's own model key before it is stored. Any long random string, never changed afterwards | The Models and keys page cannot save a key. |
+| `GRAFANA_ADMIN_PASSWORD` | `/metrics`: the password of its basic auth (user `admin`) | `/metrics` answers `404`. |
+
+### Postgres
+
+Read by a program built for the place in `deploy/postgres`
+([Run on Postgres](run-locally.md#run-on-postgres)).
+
+| Variable | Sets | If missing |
+| --- | --- | --- |
+| `DATABASE_URL` | The database's address, `postgresql://user:password@host:port/database` | The program cannot open its store |
+| `JAC_STORE_TLS` | `off` uses no TLS, for a database on your own machine | `verify`: the server's certificate and host name are checked |
+
+### Knobs the gates use
+
+A deployment keeps the defaults. CI shortens them so a gate sees a scheduled
+pass within a minute.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FLOWLINE_SYNC_INTERVAL_SECONDS` | `300` | Seconds between passes of the scheduled GitHub sync, never under 10 |
+| `FLOWLINE_SYNC_MAX_WORKSPACES` | `20` | Workspaces one pass takes; `0` means every bound workspace |
+| `FLOWLINE_AI_INTERVAL_SECONDS` | `30` | Seconds between passes of the AI runner, never under 5 |
+| `FLOWLINE_AI_BACKOFF_SECONDS` | `30` | The base wait before a failed review is tried again |
+| `FLOWLINE_AI_LEASE_SECONDS` | `360` | How long a claimed run is held before another pass may take it back |
+| `FLOWLINE_AGENTS_PAUSED` | unset | `1` stops the AI runner claiming runs |
+| `FLOWLINE_FAKE_LLM` | unset | `1` swaps the review's model for a fixed reviewer |
+| `GITHUB_API_BASE`, `GITHUB_WEB_BASE` | `https://api.github.com`, `https://github.com` | Pointing the integration at a stand-in (the CI stub) |
 
 ??? example "The full `.env.example` template"
 
@@ -54,60 +85,60 @@ Three consequences worth remembering:
 ## `jac.toml`, table by table
 
 `[project]`
-:   `name = "flowline"`, `kind = "web-app"`, `entry-point = "main"` (the dotted
-    module name; Jac 0.37.12+ refuses `"main.jac"`) and the exact
-    `jac-version` pin. Keep the app declared here: an `[apps.<name>]` table
-    makes deploys skip the client bundle. See [Production configuration](../deploy/production.md).
+:   `name = "flowline"`, its `version`, and `neojac = "{{ jac_version }}"`, the
+    release line the project is written for. `exclude` keeps `docs/`,
+    `tests/`, `brand/`, `assets/` and `styles/` out of the project's modules.
 
-`[dependencies]`, `[dependencies.npm]`
-:   Python and npm packages that `jac install` fetches.
+`[fmt]`
+:   `notes = true`: when `neojac fmt --fix` removes a comment or a docstring
+    from a source, what it said is kept in the module's notes,
+    `notes/<module>.md`. `exclude` leaves `docs/`, `tests/` and `brand/`
+    unformatted.
 
-`[jac-shadcn]`, `[client.vite]`, `[client.app_meta_data]`
-:   The UI kit's style and theme, the Tailwind Vite plugin, and the page title,
-    description, theme colour, icon and link preview tags (`og_*`, `twitter_*`,
-    with `assets/brand/og-image.png` as the image) the client shell ships with.
+`[test]`
+:   Where `neojac test` looks for tests.
 
-`[byllm]`, `[byllm.model]`, `[byllm.call_params]`
-:   The assistant's system prompt (answer only from the snapshot, never invent
-    people or dates), the model (`${LLM_MODEL:-gpt-4o-mini}`), and a low
-    temperature with output retries.
+`[llm]`, `[llm.openai]`
+:   The assistant's model: the `openai` plugin and `model = "gpt-4o-mini"`.
+    The key is never written here: it is `OPENAI_API_KEY` where the program
+    runs. The assistant's own rules (answer only from the snapshot, never
+    invent people or dates) are `ASSISTANT_RULES` in
+    `services/assistant/assistant.jac`.
 
-`[serve.workers]`
-:   `count = "2"` worker processes per app pod. Keep it equal to the cores in
-    `cpu_limit`, and never `"auto"` (it resolves on the deploying machine).
+`[dependencies.pypi]`
+:   The Python packages the server imports: `requests`, `pyjwt`,
+    `cryptography` and `prometheus_client`.
 
-`[scale.sso]`, `[scale.sso.google]`, `[scale.sso.github]`
-:   The SSO host and client callback (both from `HOST`) and each provider's
-    client id and secret (`${VAR:-}`, so an unset pair is empty and its button
-    stays hidden).
+`[npm."eco/web"]`, `.dependencies`, `.devDependencies`
+:   The client's npm tree, in `eco/web/`: React, Radix, Tailwind, the fonts
+    and Vite. `neojac install` writes that directory's `package.json` and
+    `package-lock.json` from these tables, so edit the tables, not the files.
+    `eco/web/vite.config.ts` and `eco/web/index.html` are the project's own
+    and are tracked.
 
-`[scale.monitoring]`
-:   Off (`enabled = false`): jachammer refuses a deploy whose app runs its own
-    monitoring. On, it gives `/metrics`, per-walker metrics and a Prometheus
-    plus Grafana pair in the namespace; `k8s_metrics_enabled = false` keeps a
-    node-exporter DaemonSet off a shared cluster.
+## `archwire.jac`
 
-`[scale.kubernetes]`
-:   App pod sizing and autoscaling: CPU `1000m` to `2000m`, memory `4Gi` to
-    `6Gi`, 2 to 6 replicas at 70% CPU.
+The project's architecture is one file at its root.
 
-`[scale.gateway]`, `[scale.gateway.hpa]`, `[scale.gateway.logs]`
-:   The gateway pod in front of the app: a 120 second forward timeout, its own
-    smaller sizing, 1 to 2 replicas, and log shipping off.
+`graph spaces`
+:   Two spaces and one app. `space api: native` holds `models`, every
+    `services.*` module and the review engine (`review.*`): the server.
+    `space site: browser` holds `pages.*`, `components.*` and `lib.*`, with
+    `main` as its entry: the client. `app flowline { run api; serve site; }`
+    is the one program that runs the first and serves the second.
 
-`[scale.webhook]`
-:   `github_secret` (from `GITHUB_APP_WEBHOOK_SECRET`) and a 2 MiB body cap
-    for GitHub deliveries.
+`graph import`
+:   Every import between the project's own modules, as a wire:
+    `provider ++> consumer { names }`. A source file imports only packages and
+    the standard library; a name it uses from another module of the project
+    reaches it through its wire here.
 
-`[placement]`, `[placement.pins]`
-:   `default = "server"`, plus a `"server"` pin for `models` and every
-    `services.*` module and three `"client"` pins for `lib.utils` helpers.
-    **A new service module needs its own pin line.** See
-    [Jac gotchas](../contributing/jac-gotchas.md#placement).
+## The Postgres place
 
-!!! warning "Something may rewrite `jac.toml` behind you"
-
-    A workspace tool (most likely an editor's Jac language server) has been
-    seen rewriting `jac.toml` minutes after an edit and stripping its
-    comments. Commit a `jac.toml` change promptly and re-check the diff before
-    you push.
+`deploy/postgres/jac.toml` is a *place*: a directory that says which plugin
+provides each abstraction where the program runs. It names the `pgstore`
+package (a git repository, pinned by `rev`) as the `store`, names neojac's
+standard plugins for the rest, and sets the store's `schema` to `flowline`.
+The model plugin is the project's own choice (`[llm]` in `jac.toml`), whatever
+the place. A build with `--place deploy/postgres` is the same sources with the
+graph kept in Postgres; a build without it keeps the graph in SQLite.

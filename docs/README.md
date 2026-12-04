@@ -11,6 +11,6 @@ python3 -m venv .venv-docs
 ```
 
 Pages live in `content/`. The API and data graph reference is generated from
-the `.jac` sources by `hooks/jac_docs.py` through `::: walker <Name>` style
+the `.jac` sources and their notes by `hooks/jac_docs.py` through `::: walker <Name>` style
 directives; see `content/contributing/docs.md` for the directive list and the
-guard rails (a walker routed from `main.jac` with no directive fails the build).
+guard rails (a walker the server answers with no directive fails the build).

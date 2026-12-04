@@ -1,8 +1,9 @@
 # Single sign-on
 
 Email and password sign-up works with no setup. Google and GitHub
-sign-in each need an OAuth client from that provider, and the Jac runtime does
-the rest.
+sign-in each need an OAuth client from that provider. The accounts plugin
+neojac builds into the server does the round trip; flowline's sign-in page
+only draws the buttons.
 { .fl-lede }
 
 ## How the round trip works
@@ -11,33 +12,42 @@ the rest.
 sequenceDiagram
     autonumber
     participant B as Browser
-    participant A as flowline (jac run)
+    participant A as flowline
     participant P as Google or GitHub
-    B->>A: GET /sso/{provider}/login?client_callback=.../auth/callback
-    A-->>B: 302 to the provider's consent page
-    B->>P: Sign in and approve
-    P-->>B: 302 to HOST/sso/{provider}/callback?code=...
-    B->>A: GET /sso/{provider}/callback
-    A->>P: Exchange the code for the user's email
-    A-->>B: 302 to /auth/callback?token=JWT
-    Note over B: pages/(public)/auth/callback.jac stores the token
+    B->>A: GET /__jac/auth/ (what signing in takes)
+    A-->>B: The ways offered, each with where it sends the browser
+    B->>P: Leave for the provider, sign in and approve
+    P-->>B: 302 to ORIGIN/__jac/auth/{provider}?code=...&state=...
+    B->>A: GET /__jac/auth/{provider} (the way back, a page of the server's own)
+    B->>A: POST /__jac/auth/{provider} with the code and what the tab kept
+    A->>P: Exchange the code for who the person is
+    A-->>B: A session token
+    Note over B: The page keeps the session and returns to where the person left from
 ```
 
-An existing account with the same email gets the SSO identity linked to it; a
-new email creates an account. Either way the browser ends on `/auth/callback`
-with a JWT, exactly like a password login.
+The browser keeps a verifier when it leaves, the provider is given its hash
+(PKCE), and the `state` is signed over it and lasts 10 minutes, so a link to
+the way back that is opened in another browser signs no one in.
+
+!!! note "A provider account is its own account"
+
+    The account is the provider's user (`github:<id>` or `google:<id>`), not
+    the account of an email address that happens to match: nothing joins
+    accounts by their address. Someone who signed up with an email and
+    password and later uses a provider's button gets a second, empty
+    workspace.
 
 ## Register the OAuth clients
 
-The redirect URL each provider must allow is the runtime's callback endpoint on
-your public origin:
+The redirect URL each provider must allow is the server's own way back on your
+public origin:
 
 ```text
-<HOST>/sso/google/callback
-<HOST>/sso/github/callback
+<ORIGIN>/__jac/auth/google
+<ORIGIN>/__jac/auth/github
 ```
 
-`HOST` includes the scheme, for example `http://localhost:8000` locally or
+`ORIGIN` includes the scheme, for example `http://127.0.0.1:8000` locally or
 `https://flowline.example.com` in production. Register one client per origin,
 or add every origin you use to the same client.
 
@@ -45,79 +55,72 @@ or add every origin you use to the same client.
 
     1. Open <https://console.cloud.google.com/apis/credentials> and create an
        **OAuth client ID** of type **Web application**.
-    2. Add `<HOST>/sso/google/callback` under **Authorized redirect URIs**.
-    3. Copy the client id and secret into `.env`:
+    2. Add `<ORIGIN>/__jac/auth/google` under **Authorized redirect URIs**.
+    3. Copy the client id and secret into `.env`, with the origin:
 
         ```bash
-        GOOGLE_CLIENT_ID=...apps.googleusercontent.com
-        GOOGLE_CLIENT_SECRET=...
+        SSO_GOOGLE_CLIENT_ID=...apps.googleusercontent.com
+        SSO_GOOGLE_CLIENT_SECRET=...
+        JAC_AUTH_ORIGIN=https://flowline.example.com
         ```
+
+    Google has no callback of its own to fall back on, so without
+    `JAC_AUTH_ORIGIN` it is not offered.
 
 === "GitHub"
 
     1. Open <https://github.com/settings/developers> and create a **New OAuth
        App**.
-    2. Set **Authorization callback URL** to `<HOST>/sso/github/callback`.
+    2. Set **Authorization callback URL** to `<ORIGIN>/__jac/auth/github`.
     3. Generate a client secret and copy both values into `.env`:
 
         ```bash
-        GITHUB_CLIENT_ID=...
-        GITHUB_CLIENT_SECRET=...
+        SSO_GITHUB_CLIENT_ID=...
+        SSO_GITHUB_CLIENT_SECRET=...
         ```
 
+    With `JAC_AUTH_ORIGIN` set the server names that callback to GitHub
+    itself; without it, GitHub sends people to the callback the OAuth app
+    registers.
+
     This OAuth app only proves who someone is. It is **not** the GitHub App
-    the integration uses: the runtime discards the sign-in token, so reading
-    issues needs its own credential. See [Connect GitHub](github-app.md).
+    the integration uses: the sign-in token is discarded, so reading issues
+    needs its own credential. See [Connect GitHub](github-app.md).
 
 Restart the server after exporting the variables:
 
 ```bash
 set -a; . ./.env; set +a
-jac run --no-dev main.jac
+neojac run flowline
 ```
 
 ## What the configuration looks like
 
-```toml title="jac.toml"
-[scale.sso]
-host = "${HOST:-http://localhost:8000}"
-client_auth_callback_url = "${HOST:-http://localhost:8000}/auth/callback"
+There is none in the project. The four values and the origin are read from the
+environment where the program runs and are never written in `jac.toml`:
 
-[scale.sso.google]
-client_id = "${GOOGLE_CLIENT_ID:-}"
-client_secret = "${GOOGLE_CLIENT_SECRET:-}"
+| Variable | Is |
+| --- | --- |
+| `SSO_GOOGLE_CLIENT_ID`, `SSO_GOOGLE_CLIENT_SECRET` | The Google OAuth client's id and secret |
+| `SSO_GITHUB_CLIENT_ID`, `SSO_GITHUB_CLIENT_SECRET` | The GitHub OAuth app's id and secret |
+| `JAC_AUTH_ORIGIN` | Where callers reach the app, with the scheme |
 
-[scale.sso.github]
-client_id = "${GITHUB_CLIENT_ID:-}"
-client_secret = "${GITHUB_CLIENT_SECRET:-}"
-```
+`neojac docs apps/server` describes the accounts plugin's settings in full.
 
 ## Notes and troubleshooting
 
-- **Use production mode.** The hot-reload dev server does not proxy `/sso`, so
-  test sign-in with `jac run --no-dev main.jac`.
-- **Only configured providers get a button.** The `:-` fallbacks above leave
-  an unset pair empty. `components/auth/SsoButtons.jac` finds the configured
-  providers by following `GET /sso/{provider}/callback`: the runtime redirects
-  it to `[scale.sso] client_auth_callback_url`, with
-  `?error=SSO_NOT_CONFIGURED` when that provider has no credentials. Any other
-  error on the redirect means the provider is set up, and only then does its
-  button render. No page load logs a `4xx` or `5xx`, and the browser remembers
-  the answer so a return visit draws the buttons at once.
-- **Both buttons are missing.** A missing `client_auth_callback_url`, or a
-  `HOST` that does not match the origin the app is served from, breaks that
-  redirect, so neither provider looks configured. Fix the configuration, then
-  open the sign-in page in a new tab: a tab keeps the answer it already got.
-- **Credentials removed while the page was open.** Clicking a button checks
-  the login endpoint first; a `501` or `422` shows "sign-in isn't set up on
-  this server" instead of raw JSON in the address bar.
-- **Why the client builds the login URL itself.** The runtime's initiate
-  endpoint requires a `client_callback` query parameter, which the stock
-  `jacSsoLogin` helper does not send, so `components/auth/SsoButtons.jac`
-  builds `/sso/<provider>/login?client_callback=<origin>/auth/callback` by
-  hand. The runtime honours that value only for a safe loopback address and
-  otherwise uses `[scale.sso] client_auth_callback_url`.
+- **Only configured providers get a button.** `components/auth/SsoButtons.jac`
+  asks the server what signing in takes (`ssoWays` in `lib/auth.jac`) and draws
+  a button for each way that sends the browser to another service. The browser
+  remembers the answer, so a return visit draws the buttons at once, and asks
+  again once per tab session.
+- **The Google button is missing but GitHub's shows.** `JAC_AUTH_ORIGIN` is
+  not set where the program runs.
+- **A sign-in the server refuses.** When starting a provider's sign-in
+  fails, the page says "sign-in isn't set up on this server. Use email
+  instead." in place of a raw error.
 - **`redirect_uri_mismatch` from the provider.** The registered callback does
-  not match `<HOST>/sso/<provider>/callback` exactly: check the scheme, the
-  port and a trailing slash, and that `HOST` was exported before the server
-  started.
+  not match `<ORIGIN>/__jac/auth/<provider>` exactly: check the scheme, the
+  port and a trailing slash, and that `JAC_AUTH_ORIGIN` was exported before
+  the server started.
+- **Attempts are limited** to 30 in each 15 minutes from one client address.

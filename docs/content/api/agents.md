@@ -16,9 +16,9 @@ the workspace's AI switch and a task's runs. Source:
     why nothing was.
 
     The runner (`services/agents/runner.jac`, a scheduled function) then
-    claims due runs for each workspace with queued work, awaits the PR
-    review service for them, and writes the result on the run and the task's
-    log. A GitHub 5xx or an unreachable review service is retried with
+    claims due runs for each workspace with queued work, asks the review
+    engine (`review/`) for them, and writes the result on the run and the
+    task's log. A GitHub 5xx or a review engine that does not answer is retried with
     backoff, up to `AGENT_LIMITS.max_attempts`; a 403 or a closed PR is not.
     A commit already reviewed by the same responsibility is skipped.
 
@@ -116,8 +116,8 @@ Cancels a `queued` or `running` run.
 
 ::: walker CheckReviewService h3
 
-Calls the PR review service, its own app (`[apps.pr_review]`) and, when
-deployed, its own pod.
+Asks the review engine (`review/`, part of the server's own program) whether
+it answers.
 
 **Reports** `{"ok": true, "ms"}` when it answers. **Refuses** `unavailable`
 when it does not (still starting, or down); the reason goes to the server

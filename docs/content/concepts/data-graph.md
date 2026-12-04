@@ -23,6 +23,7 @@ flowchart LR
     root --> runs["AgentRuns<br/><small>enabled</small>"] --> run["AgentRun"]
     root --> repo["Repo"]
     root --> conn["GithubConnection"]
+    root --> org["Organization<br/><small>name</small>"]
 
     classDef box stroke-dasharray:4 3
     class projects,members,roles,steps,logs,filtersets,runs box
@@ -50,6 +51,7 @@ flowchart LR
 | `root ++> Logs ++> LogDay ++> LogEntry` | The activity log task events write, one `LogDay` per date. |
 | `root ++> FilterSets ++> FilterSet` | Named sets of filters. The box also carries the board's own filters, so the board opens on them in any browser. |
 | `root ++> Repo`, `root ++> GithubConnection` | Repos and the GitHub App installation hang off the root directly. |
+| `root ++> Organization` | The organization's name, made by the first `SaveOrganization`. An account keeps no profile, so the name is the app's own data. |
 
 ## Design rules
 
@@ -64,20 +66,19 @@ readers (`projects_of`, `members_of`, `roles_of`, `steps_of`,
 `filter_sets_of`, the task readers)
 merge every box while writers always take the first.
 
-### The working set is a query, the totals are tallies
+### The working set is a reader, the totals are tallies
 
-The task readers push their predicates into the store's query, so a request
-loads only the rows it returns or counts over: `open_tasks`, `done_since`
-and `working_tasks` (the board's open plus recently Done rows), `created_since`
-for a chart's window, `done_before` for the "+N older" history, and the
-GitHub lookups by repo and number. All-time totals are kept on write instead
-of counted: `Project.task_total`, `done_total` and `seeded_done_total`
-(tasks created already Done, history rather than throughput), and
-`Projects.categories`. `ensure_tallies` fills them once for a project that
-has none yet (`tallies_at` empty) and every counting walker calls it first.
-A write made in a request is not visible to a pushed query later in the same
-request, only to the next one, so a walker that writes and then looks the
-same row up keeps it in a local instead.
+The task readers name the rows a request works over with a predicate inside
+the graph reference: `open_tasks`, `done_since` and `working_tasks` (the
+board's open plus recently Done rows), `done_in_window` for a chart's window,
+`done_before` for the "+N older" history, and the GitHub lookups by repo and
+number. All-time totals are kept on write instead of counted:
+`Project.task_total`, `done_total` and `seeded_done_total` (tasks created
+already Done, history rather than throughput), and `Projects.categories`.
+`ensure_tallies` fills them once for a project that has none yet
+(`tallies_at` empty) and every counting walker calls it first. A walker that
+writes a row and then needs it again keeps it in a local instead of looking
+it up a second time.
 
 ### Containment is ownership
 
@@ -101,30 +102,41 @@ Some references are stored as jid strings on purpose:
 | `Task.reviewer_id`, `reviewer_name` | A snapshot of who was asked to review. |
 | `Task.gh_parent_repo`, `gh_parent_number` | GitHub sub-issue family. An edge would cost a traversal per row in every list. |
 | `LogEntry.task_id`, `member_name`, `project_name` | The log is history: names are snapshotted when the entry is written. |
-| `AgentRun.task_id`, `responsibility_id` | Like a log entry, a run outlives a deleted task or responsibility, and a task's runs are one pushed query on `task_id`. |
+| `AgentRun.task_id`, `responsibility_id` | Like a log entry, a run outlives a deleted task or responsibility, and a task's runs are found by `task_id`. |
 | `Responsibility.on_steps` | The steps of the role it runs on, by jid; empty means all of them. A deleted step's id simply never matches. |
 
 ### Ids
 
 Every node has a **jid**, the string the API uses as `id`, `task_id`,
 `project_id` and so on. View objects carry it as `id`. A walker that reports a
-raw node (a `Project` or a `LogEntry`) serialises every field plus the
-runtime's `_jac_id`. `resolve(id)` turns a jid back into a node and returns
+raw node (a `Project` or a `LogEntry`) sends every field plus the node's id
+as `__jid`. `resolve(id)` turns a jid back into a node and returns
 `None`, never an exception, for an empty, malformed, unknown or foreign id.
 
-### Not in the graph
+### Under no workspace's root
 
-Two collections live in the runtime's shared **docs store** instead, because a
-webhook arrives with no tenant attached:
+Some things belong to no one workspace, because a webhook and a scheduled
+pass arrive with no tenant attached. They are nodes too, in boxes under the
+store's **shared root** (`root.shared`), declared in
+`services/sharedindex.jac`. The rest of these pages call the first two the
+`gh_installations` index and the `gh_deliveries` queue:
 
-| Collection | Key | Holds |
+| Box and row | Key | Holds |
 | --- | --- | --- |
-| `gh_installations` | installation id | `root_jid` (the workspace that last connected it), `bound_at`, `webhook_seen_at` |
-| `gh_deliveries` | GitHub delivery id | One queued webhook delivery, its `outcome` and `applied_at`. Applied rows are purged after about a week. |
+| `Installations` / `Installation` | installation id | `root_jid` (the workspace that last connected it), `bound_at`, `webhook_seen_at`, `synced_at` |
+| `Deliveries` / `Delivery` | GitHub delivery id | One queued webhook delivery (its payload as JSON text), its `outcome` and `applied_at`. Applied rows are purged after about a week. |
+| `RepoLists` / `RepoList` | repo, kind and state | The page of open issues or pull requests the last sync stored for the GitHub section |
+| `AiQueue` / `QueuedWorkspace` | workspace root | The workspaces with AI runs queued |
+| `Leases` / `Lease` | a name | Who holds a workspace's background pass, and until when, so two instances never run one pass at once |
+
+A write here is kept with the rest of the call's graph, when the call
+returns. A lease is the exception: taking and releasing one commits at once.
 
 See [GitHub sync](github-sync.md).
 
 ## Nodes
+
+::: node Organization h3
 
 ::: node Project h3
 

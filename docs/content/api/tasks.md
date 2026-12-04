@@ -40,26 +40,24 @@ the board's older Done history read it.
   be on an unfiltered page), on every page, so a filtered view can say
   "12 of 210" without a second call. It is the pool's size when the page
   loaded the whole scope; under a `project_id` or `category` filter it is a
-  tally (`done`, `all`, `older`) or one more pushed read of the live scope.
-- The scope and a `category` filter run in the store's query, so a working
-  page loads the working set alone. An `older`, `done` or `all` page is
-  answered in the store for every `sort` and every filter except `q` and
-  `tag`: it loads its own rows, and `total` comes from the tallies. Under a
-  filter the total counts the matching rows, which the runtime still reads
-  to count ([jaseci-labs/jac#9416](https://github.com/jaseci-labs/jac/issues/9416)),
-  so a narrow filter is cheap and a broad one costs its matches. A search or a `tag` filter loads the
-  history the page is taken from, since the store cannot match part of a
-  title or one item of a list
-  ([jaseci-labs/jac#9413](https://github.com/jaseci-labs/jac/issues/9413)).
+  tally (`done`, `all`, `older`) or one more read of the live scope.
+- A `working` or `attention` page reads the working set alone: the open
+  tasks, plus the recently Done ones for `working`. An `older`, `done` or
+  `all` page reads the tasks its base reaches (one project's, one member's
+  when `assignee_id` is set, or every project's), and the program applies
+  the scope, the filters and the sort to them and keeps the page's rows.
+  neojac's store answers rows by their ids and has no query language, so
+  nothing is filtered in the store. Without a filter `total` comes from the
+  tallies; under one it is the count of the matching rows.
 - A foreign or unknown `project_id` or `assignee_id` matches nothing.
 
 ```bash
-curl -X POST $BASE/walker/ListTasks -H "Authorization: Bearer $TOKEN" \
+curl -X POST $API/services.tasks.tasks/ListTasks -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"scope": "all", "q": "migration", "page_size": 20}'
+  -d '{"fields": {"scope": "all", "q": "migration", "page_size": 20}}'
 ```
 
-```json title="data.reports"
+```json title="reports"
 [
   {
     "rows": [
@@ -151,12 +149,12 @@ archived. Every task needs a project.
 - Logs `Added to <step>`: the step's name, or the status with no flow line.
 
 ```bash
-curl -X POST $BASE/walker/CreateTask -H "Authorization: Bearer $TOKEN" \
+curl -X POST $API/services.tasks.tasks/CreateTask -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"title": "Write the migration plan", "project_id": "<project-id>",
+  -d '{"fields": {"title": "Write the migration plan", "project_id": "<project-id>",
        "priority": "High", "step_id": "<step-id>", "assignee_ids": ["<member-id>"],
        "due_date": "2026-09-18", "start_date": "2026-09-15",
-       "tags": ["q3"], "estimate": 3}'
+       "tags": ["q3"], "estimate": 3}}'
 ```
 
 ::: walker UpdateTask h3
@@ -199,9 +197,9 @@ key. The server decides where the task lands.
   it (`· reopened org/repo #12`).
 
 ```bash
-curl -X POST $BASE/walker/MoveTask -H "Authorization: Bearer $TOKEN" \
+curl -X POST $API/services.tasks.tasks/MoveTask -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"task_id": "<task-id>", "step_id": "<review-step-id>", "before_id": "<anchor-task-id>"}'
+  -d '{"fields": {"task_id": "<task-id>", "step_id": "<review-step-id>", "before_id": "<anchor-task-id>"}}'
 ```
 
 ::: walker SetMoveInfo h3
@@ -241,9 +239,9 @@ item. **Checking an item off writes a log entry** with the progress, such as
 `Checked off: Draft the rollback steps (2/5)`. Unchecking and renaming do not.
 
 ```bash
-curl -X POST $BASE/walker/SetChecklistItem -H "Authorization: Bearer $TOKEN" \
+curl -X POST $API/services.tasks.tasks/SetChecklistItem -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"task_id": "<task-id>", "item_id": "3f9c1a2b7d4e", "done": "yes"}'
+  -d '{"fields": {"task_id": "<task-id>", "item_id": "3f9c1a2b7d4e", "done": "yes"}}'
 ```
 
 ::: walker RemoveChecklistItem h3

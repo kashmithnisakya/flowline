@@ -12,27 +12,26 @@ see [The activity log](../concepts/activity-log.md). Source:
 [`LogEntry`](../concepts/data-graph.md#logentry) nodes for the inclusive date
 range: `page_size` defaults to 200 and is capped at 500. Rows are ordered by
 date (newest first), then stamp (newest first), then id, so a page fetched behind the first only adds rows below
-what is on screen. The page is cut in the store, so a request loads its own
-rows, not the whole range, and `total` comes from the days' counts. An empty
+what is on screen. The page is cut day by day, so a request reads the days
+its page falls on, not the whole range, and `total` comes from the days' counts. An empty
 or inverted range, or a workspace with no log, reports an empty page.
 
 `task_id` (optional) keeps only that task's entries before paging, in one
-store query across the range's days (so a range of years costs the same as a
-week), and `total` and `has_more` count that task alone. The task sheet's **Travel so far** reads
+read across the range's days, and `total` and `has_more` count that task alone. The task sheet's **Travel so far** reads
 a task's history this way. An empty `task_id` returns every entry.
 
 ```bash
-curl -X POST $BASE/walker/ListLogEntries -H "Authorization: Bearer $TOKEN" \
+curl -X POST $API/services.log.log/ListLogEntries -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"from_date": "2026-09-08", "to_date": "2026-09-14"}'
+  -d '{"fields": {"from_date": "2026-09-08", "to_date": "2026-09-14"}}'
 ```
 
-```json title="data.reports"
+```json title="reports"
 [
   {
     "rows": [
       {
-        "_jac_id": "<entry-id>", "date": "2026-09-14", "at": "2026-09-14T09:41:07.512004Z",
+        "__jid": "<entry-id>", "date": "2026-09-14", "at": "2026-09-14T09:41:07.512004Z",
         "activity": "Moved to Review & merge · Priya Raman", "task_id": "<task-id>",
         "task_title": "Write the migration plan", "category": "Docs", "repo": "",
         "issue_link": "", "pr_link": "https://github.com/acme/docs/pull/42",
