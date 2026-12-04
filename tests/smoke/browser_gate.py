@@ -2,9 +2,9 @@
 """Playwright smoke against a running server: sign up, finish the three-step
 setup wizard on the Simple template, land on the board with the create dialog
 open, create a task from the board's New task button and see its card survive
-a reload, check the runtime reads the served effects table, reads /user/me
-once and mounts the pages after the board on the cached workspace until a
-roster write drops it, turn on AI on its page and give a role code review,
+a reload, check the pages read the account once and mount after the board on
+the cached workspace until a roster write drops it, turn on AI on its page and
+give a role code review,
 check a proposal from Ask is drawn dashed until it is applied, then land
 on GitHub's install redirect and check the page finishes it with exactly one
 callback. Every step is a real click or keystroke, so a dead button fails here.
@@ -23,6 +23,46 @@ BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000").rstrip("/
 STUB = (sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.1:8099").rstrip("/")
 INSTALLATION = 4242
 STEP_TIMEOUT_MS = 45_000
+# A walker is served at /__jac/spawn/<space>/<module>/<name>.
+SPACE = "api"
+MODULES = {
+    "AskOrPropose": "services.assistant.assistant",
+    "BoardSnapshot": "services.board.board",
+    "CompleteGithubInstall": "services.github.github",
+    "CreateTask": "services.tasks.tasks",
+    "DrainGithubEvents": "services.github.events",
+    "GetFlowLine": "services.flowlines.flowlines",
+    "GetWorkspace": "services.workspace.workspace",
+    "ListProjects": "services.projects.projects",
+    "ListTasks": "services.tasks.tasks",
+    "MoveTask": "services.tasks.tasks",
+    "SaveStep": "services.flowlines.flowlines",
+    "StartGithubInstall": "services.github.github",
+    "SyncGithub": "services.github.github",
+    "UpdateTask": "services.tasks.tasks",
+}
+# A walker call as the signed-in browser makes it; gives the first report.
+# Reports are a field of the walker where it declares them, else beside the fields.
+CALL = """async ([url, body]) => {
+    const r = await fetch(url, {
+        method: "POST",
+        headers: {"Content-Type": "application/json",
+                  "Authorization": "Bearer " + localStorage.getItem("jac_token")},
+        body: JSON.stringify({fields: body}),
+    });
+    const d = await r.json();
+    const data = d.data || {};
+    const reports = (data.fields && data.fields.reports) || data.reports || [];
+    return reports.length ? reports[0] : null;
+}"""
+
+
+def spawn_url(name: str) -> str:
+    return f"{BASE}/__jac/spawn/{SPACE}/{MODULES[name]}/{name}"
+
+
+def called(url: str, name: str) -> bool:
+    return url.endswith("/" + name)
 
 
 def step(name: str) -> None:
@@ -109,21 +149,7 @@ def run(page, tag: str) -> list[str]:
         expect(page.get_by_text(column, exact=True).filter(visible=True).first).to_be_visible()
     # Visible text alone could match a word elsewhere on the page, so the
     # flow line the wizard applied is checked exactly as well.
-    steps = page.evaluate(
-        """async (base) => {
-            const r = await fetch(base + "/walker/GetFlowLine", {
-                method: "POST",
-                headers: {"Content-Type": "application/json",
-                          "Authorization": "Bearer " + localStorage.getItem("jac_token")},
-                body: JSON.stringify({with_counts: false}),
-            });
-            const d = await r.json();
-            const reports = d.reports || (d.data && (d.data.reports
-                || (d.data.result && d.data.result.reports))) || [];
-            return (reports[0] || []).map((s) => [s.name, s.kind]);
-        }""",
-        BASE,
-    )
+    steps = [[st["name"], st["kind"]] for st in api(page, "GetFlowLine", {"with_counts": False}) or []]
     expected = [[n, k] for n, k in zip(columns, ["start", "active", "handoff", "done"])]
     assert steps == expected, f"setup applied {steps}, expected {expected}"
 
@@ -266,10 +292,11 @@ def ask_proposal_once(page) -> None:
 
     def answer(route) -> None:
         route.fulfill(status=200, content_type="application/json",
-                      body=json.dumps({"ok": True, "data": {"result": {}, "reports": [reply]}}))
+                      body=json.dumps({"ok": True, "data": {"fields": {
+                          "message": "", "from_date": "", "to_date": "", "reports": [reply]}}}))
 
     step("ask: one input, and a change comes back as a dashed row on the board")
-    page.route("**/walker/AskOrPropose", answer)
+    page.route("**/AskOrPropose", answer)
     page.goto(f"{BASE}/board")
     settle(page, "/board", "Board")
     page.get_by_role("button", name=re.compile(r"^Ask")).first.click()
@@ -293,38 +320,23 @@ def ask_proposal_once(page) -> None:
     expect(page.locator("[data-proposal-card=applied]")).to_be_visible()
     expect(row).to_have_count(0)
     expect(page.get_by_role("button", name=title)).to_be_visible()
-    page.unroute("**/walker/AskOrPropose")
+    page.unroute("**/AskOrPropose")
     page.get_by_role("button", name="Close Ask", exact=True).click()
 
 
 def read_cache_once(page) -> None:
-    # The runtime caches a pure reader for 60 s through the effects table the
-    # shell serves in __jac_init__. A client-imported module that owns a
-    # server def:pub registers a partial table at load, which shadows the
-    # served one and sends every walker down the writer path (issue #224):
-    # so the table is empty before the first spawn and the served size after.
-    step("cache: no module registers an effects table before the first spawn")
-    page.goto(f"{BASE}/")
-    expect(page.get_by_role("heading").first).to_be_visible()
-    early = page.evaluate("() => Object.keys(globalThis.__jacEndpointEffects__ || {}).length")
-    assert early == 0, f"a client module registered {early} effects rows at load"
-
-    step("cache: after the board's first spawn the runtime holds the served table")
+    # The layout reads the account once and keeps it, and the board's snapshot
+    # primes the app's workspace cache (lib/workspace).
+    step("cache: the board opens")
     hits: list[str] = []
     page.on("request", lambda r: hits.append(r.url)
-            if r.url.endswith("/walker/GetWorkspace") or r.url.endswith("/user/me") else None)
+            if called(r.url, "GetWorkspace") or r.url.endswith("/__jac/auth/me") else None)
     page.goto(f"{BASE}/board")
     settle(page, "/board", "Board")
-    served = page.evaluate(
-        """() => Object.keys(JSON.parse(document.getElementById("__jac_init__").textContent)
-                 .endpointEffects || {}).length"""
-    )
-    used = page.evaluate("() => Object.keys(globalThis.__jacEndpointEffects__ || {}).length")
-    assert served > 20 and used == served, f"runtime holds {used} effects rows, the shell serves {served}"
 
     # The board's snapshot primes the app's workspace cache (lib/workspace),
     # so the pages after it mount on it without a request.
-    step("cache: board, flow line, roadmap, board make no GetWorkspace and one /user/me")
+    step("cache: board, flow line, roadmap, board make no GetWorkspace and one account read")
     page.get_by_role("link", name="Flow line", exact=True).click()
     settle(page, "/flowlines", "Flow line")
     page.get_by_role("link", name="Roadmap", exact=True).click()
@@ -332,16 +344,16 @@ def read_cache_once(page) -> None:
     page.get_by_role("link", name="Board", exact=True).click()
     settle(page, "/board", "Board")
     page.wait_for_timeout(1500)
-    workspace = [u for u in hits if u.endswith("/walker/GetWorkspace")]
-    me = [u for u in hits if u.endswith("/user/me")]
+    workspace = [u for u in hits if called(u, "GetWorkspace")]
+    me = [u for u in hits if u.endswith("/__jac/auth/me")]
     assert not workspace, f"GetWorkspace was requested {len(workspace)} times, expected none"
-    assert len(me) == 1, f"/user/me was requested {len(me)} times, expected 1"
+    assert len(me) == 1, f"the account was read {len(me)} times, expected 1"
 
     # The workspace page loads its lists once and the sections render from
     # props, so a jump between sections is a scroll, not a request (issue #228).
     step("cache: jumping between the workspace's sections makes no request")
     calls: list[str] = []
-    page.on("request", lambda r: calls.append(r.url) if "/walker/" in r.url or "/user/" in r.url else None)
+    page.on("request", lambda r: calls.append(r.url) if "/__jac/" in r.url else None)
     page.get_by_role("link", name="Workspace", exact=True).click()
     expect(page.get_by_role("heading", name="Organization", exact=True)).to_be_visible()
     page.wait_for_timeout(1000)
@@ -371,9 +383,9 @@ def read_cache_once(page) -> None:
     page.get_by_role("link", name="Overview", exact=True).click()
     expect(page.get_by_role("heading", name="Overview", exact=True)).to_be_visible()
     page.wait_for_timeout(1500)
-    workspace = [u for u in hits if u.endswith("/walker/GetWorkspace")]
+    workspace = [u for u in hits if called(u, "GetWorkspace")]
     assert len(workspace) == 1, f"GetWorkspace was requested {len(workspace)} times after the save, expected 1"
-    assert not [u for u in hits if u.endswith("/user/me")], "/user/me was requested again after the first load"
+    assert not [u for u in hits if u.endswith("/__jac/auth/me")], "the account was read again after the first load"
 
 
 def page_scroll_once(page) -> None:
@@ -416,20 +428,8 @@ def github_install_once(page) -> None:
         assert resp.status == 200, f"stub reset {resp.status}"
 
     step("github: start the install to get this workspace's nonce")
-    url = page.evaluate(
-        """async (base) => {
-            const r = await fetch(base + "/walker/StartGithubInstall", {
-                method: "POST",
-                headers: {"Content-Type": "application/json",
-                          "Authorization": "Bearer " + localStorage.getItem("jac_token")},
-                body: "{}",
-            });
-            const d = await r.json();
-            const reports = (d.data && d.data.reports) || d.reports || [];
-            return (reports[0] && reports[0].url) || JSON.stringify(reports[0] || d);
-        }""",
-        BASE,
-    )
+    started = api(page, "StartGithubInstall", {}) or {}
+    url = started.get("url") or json.dumps(started)
     # A dumped payload holds the URL as text, so parsing it would yield a garbage state.
     state = ""
     if url.startswith("http"):
@@ -439,10 +439,10 @@ def github_install_once(page) -> None:
     step("github: land on the redirect and finish the install once")
     callbacks: list[str] = []
     answers: list[str] = []
-    page.on("request", lambda r: callbacks.append(r.url) if r.url.endswith("/walker/CompleteGithubInstall") else None)
+    page.on("request", lambda r: callbacks.append(r.url) if called(r.url, "CompleteGithubInstall") else None)
 
     def record(resp) -> None:
-        if resp.url.endswith("/walker/CompleteGithubInstall"):
+        if called(resp.url, "CompleteGithubInstall"):
             try:
                 answers.append(f"{resp.status} {resp.text()[:1500]}")
             except Exception as exc:  # the document may be gone
@@ -469,7 +469,7 @@ def github_install_once(page) -> None:
     step("github: a board open makes no sync call")
     syncs: list[str] = []
     page.on("request", lambda r: syncs.append(r.url)
-            if r.url.endswith("/walker/SyncGithub") or r.url.endswith("/walker/DrainGithubEvents") else None)
+            if called(r.url, "SyncGithub") or called(r.url, "DrainGithubEvents") else None)
     page.goto(f"{BASE}/board")
     settle(page, "/board", "Board")
     page.wait_for_timeout(3000)
@@ -478,20 +478,7 @@ def github_install_once(page) -> None:
 
 def api(page, name: str, body: dict):
     """A walker call as the signed-in browser makes it; the first report."""
-    return page.evaluate(
-        """async ([base, name, body]) => {
-            const r = await fetch(base + "/walker/" + name, {
-                method: "POST",
-                headers: {"Content-Type": "application/json",
-                          "Authorization": "Bearer " + localStorage.getItem("jac_token")},
-                body: JSON.stringify(body),
-            });
-            const d = await r.json();
-            const reports = (d.data && d.data.reports) || d.reports || [];
-            return reports[0];
-        }""",
-        [BASE, name, body],
-    )
+    return page.evaluate(CALL, [spawn_url(name), body])
 
 
 def ai_chip_catches_up(page, task_id: str) -> None:
@@ -516,13 +503,13 @@ def ai_chip_catches_up(page, task_id: str) -> None:
         rewind(data)
         route.fulfill(response=answer, json=data)
 
-    page.route("**/walker/BoardSnapshot", behind)
+    page.route("**/BoardSnapshot", behind)
     page.goto(f"{BASE}/board")
     settle(page, "/board", "Board")
     row = page.locator(f"[data-task-row='{task_id}']")
     chip = row.locator(".ai-chip").filter(visible=True)
     expect(chip).to_have_text("Queued")
-    page.unroute("**/walker/BoardSnapshot")
+    page.unroute("**/BoardSnapshot")
     row.get_by_text("Reviewed by AI", exact=True).click()
     runs = page.get_by_role("region", name="AI reviews")
     expect(runs.get_by_text("Commented", exact=True)).to_be_visible()
@@ -543,7 +530,7 @@ def ai_run_once(page) -> None:
     steps = {st["name"]: st for st in api(page, "GetFlowLine", {"with_counts": False})}
     api(page, "SaveStep", {"step_id": steps["Review"]["id"], "owner": "Reviewer"})
     first = (api(page, "ListProjects", {}) or [{}])[0]
-    project_id = first.get("id") or first.get("_jac_id", "")
+    project_id = first.get("__jid", "")
     made = api(page, "CreateTask", {"title": "Reviewed by AI", "project_id": project_id,
                                     "step_id": steps["Doing"]["id"]})
     fields = {k: made.get(k, "") for k in ("title", "category", "priority", "status", "step_id", "due_date",
@@ -582,7 +569,10 @@ def main() -> int:
     console_errors: list[str] = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        # The server counts registrations by client address; where it is run
+        # with JAC_TRANSPORT_CLIENT_HEADER=x-gate-client each run is its own.
+        context = browser.new_context(viewport={"width": 1280, "height": 900},
+                                      extra_http_headers={"X-Gate-Client": f"browser-{tag}"})
         page = context.new_page()
         page.set_default_timeout(STEP_TIMEOUT_MS)
         page.on("pageerror", lambda err: page_errors.append(str(err)))

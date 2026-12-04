@@ -1,8 +1,8 @@
-# Check, format-check and build the server with the neojac release pinned
-# below, then boot the built program and drive it over HTTP: once on the
-# standard store (a SQLite file) and once on Postgres, through the place in
-# deploy/postgres. Format with the same release this job installs: the
-# formatter's output is the release's.
+# Check, format-check and build the app with the neojac release pinned below,
+# then boot the built program and drive it over HTTP and in a real browser:
+# once on the standard store (a SQLite file) and once on Postgres, through the
+# place in deploy/postgres. Format with the same release this job installs:
+# the formatter's output is the release's.
 name: CI
 
 on:
@@ -48,10 +48,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: neojac fmt --check .
 
-  # Does the server come up and answer? Builds the native program, starts it
-  # beside a GitHub stand-in, and runs the four API gates against it.
+  # Does the app come up and answer? Builds the native program and its pages,
+  # starts it beside a GitHub stand-in, and runs the four API gates and the
+  # browser gate against it.
   serve:
-    name: server builds / API gates (${{ matrix.store }})
+    name: app builds / API gates / browser (${{ matrix.store }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -157,6 +158,22 @@ jobs:
 
       - name: Agents gate (AI responsibilities queued on a move, the runner, a server killed mid review)
         run: python3 tests/smoke/agents_gate.py http://127.0.0.1:8000 http://127.0.0.1:8099
+
+      - name: Install Playwright
+        run: |
+          python3 -m pip install --quiet playwright
+          python3 -m playwright install --with-deps chromium
+
+      - name: Browser gate (sign up, setup, board, flow line, roadmap, overview, AI, Ask, GitHub install once)
+        run: python3 tests/smoke/browser_gate.py http://127.0.0.1:8000 http://127.0.0.1:8099
+
+      - name: Failure screenshot
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-gate-failure-${{ matrix.store }}
+          path: browser_gate_failure.png
+          if-no-files-found: ignore
 
       - name: Server log
         if: ${{ always() }}
