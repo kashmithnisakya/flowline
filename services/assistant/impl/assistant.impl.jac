@@ -5,8 +5,8 @@ impl _range(from_date: str, to_date: str) -> tuple[str, str] {
 
 impl _llm_failed(what: str, e: Exception) {
     logging.getLogger("flowline.assistant").error(
-        "assistant %s failed: %s: %s. Check OPENAI_API_KEY and LLM_MODEL in .env and the model "
-        "account's credits, then restart the server.",
+        "assistant %s failed: %s: %s. Check OPENAI_API_KEY and JAC_LLM_MODEL where the server runs "
+        "and the model account's credits, then restart the server.",
         what,
         type(e).__name__,
         e,

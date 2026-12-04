@@ -27,13 +27,28 @@ obj AssistantReply {
         proposal: ProposedAction | None = None;
 }
 
-def answer_question(question: str, workspace: Snapshot) -> str by llm();
+glob ASSISTANT_RULES: str = "You are the assistant inside Flowline, a kanban and daily-log tool "
+         "for small teams. Answer ONLY from the workspace snapshot you are given. Never invent "
+         "tasks, people, projects or dates: if the snapshot does not contain the answer, say so "
+         "plainly. Team members do not have accounts, so always write about them in the third "
+         "person. Be terse and concrete.",
+     ANSWER_RETRIES: int = 3;
 
-def write_standup(workspace: Snapshot, period: str) -> StandupNote by llm();
+def answer_question(question: str, workspace: Snapshot) -> str by llm(
+    system_prompt=ASSISTANT_RULES, max_output_retries=ANSWER_RETRIES
+);
 
-def propose_action(instruction: str, workspace: Snapshot) -> ProposedAction by llm();
+def write_standup(workspace: Snapshot, period: str) -> StandupNote by llm(
+    system_prompt=ASSISTANT_RULES, max_output_retries=ANSWER_RETRIES
+);
 
-def wants_change(message: str) -> bool by llm();
+def propose_action(instruction: str, workspace: Snapshot) -> ProposedAction by llm(
+    system_prompt=ASSISTANT_RULES, max_output_retries=ANSWER_RETRIES
+);
+
+def wants_change(message: str) -> bool by llm(
+    system_prompt=ASSISTANT_RULES, max_output_retries=ANSWER_RETRIES
+);
 
 sem answer_question = "Answer the user's question about their standup workspace using only\n"
     "the snapshot. Prefer concrete names, counts and dates over generalities. If the snapshot "

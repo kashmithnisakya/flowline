@@ -12,6 +12,12 @@ exclude = ["docs/*", "tests/*", "brand/*"]
 directories = ["."]
 exclude = ["eco/*", "deploy/*", "docs/*", "tests/*", "brand/*", "dist/*"]
 
+[llm]
+plugin = "openai"
+
+[llm.openai]
+model = "gpt-4o-mini"
+
 [dependencies.pypi]
 requests = "~=2.34"
 pyjwt = "~=2.15"
