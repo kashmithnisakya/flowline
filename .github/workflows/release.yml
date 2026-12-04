@@ -1,7 +1,7 @@
-# Builds the app's .jab with the jac release pinned in jac.toml and attaches
-# it, with its checksum, to the GitHub release. The .jab is the sealed app:
-# precompiled modules, the built client bundle and the source they came from.
-# Environment values never ride in it (they are set per environment).
+# Builds the server with the neojac release pinned below and attaches it,
+# with its checksum, to the GitHub release: the native program and what it
+# needs beside it, as neojac writes them into dist/, in one archive.
+# Environment values never ride in it (they are set where the program runs).
 # Run it by hand to get the same files as a workflow artifact, no release.
 name: Release
 
@@ -13,65 +13,55 @@ on:
 permissions:
   contents: write
 
+env:
+  NEOJAC_VERSION: "0.5.9"
+
 jobs:
-  jab:
-    name: build the .jab
+  build:
+    name: build the program
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - name: Read the jac version pinned in jac.toml
-        id: pin
+      - name: Install neojac ${{ env.NEOJAC_VERSION }}
         run: |
-          version="$(sed -nE 's/^jac-version *= *"(==)?([0-9][0-9.]*)".*/\2/p' jac.toml)"
-          if [ -z "$version" ]; then
-            echo "::error file=jac.toml::jac-version must be an exact pin"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Install jac ${{ steps.pin.outputs.version }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/jaseci-labs/jaseci/main/scripts/install.sh \
-            | bash -s -- --version "${{ steps.pin.outputs.version }}"
+          curl -fsSL https://github.com/jaseci-labs/neojac/releases/latest/download/install.sh \
+            | bash -s -- --version "$NEOJAC_VERSION"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: jac install
-        run: jac install
+      - name: neojac install
+        run: neojac install
 
-      # `jac build` type-checks, compiles the server, bakes the client bundle and
-      # precompiles, then seals it all into one .jab.
-      - name: Build the .jab
+      - name: Build
         id: build
         run: |
-          jac build -o build/out.jab
-          built="$(find build/out.jab -name '*.jab' -type f | head -n 1)"
-          test -n "$built" || { echo "::error::jac build produced no .jab"; exit 1; }
-          name="flowline-${{ github.event.release.tag_name || github.sha }}.jab"
-          mkdir -p dist
-          cp "$built" "dist/$name"
-          (cd dist && sha256sum "$name" > "$name.sha256")
+          neojac build flowline
+          art="$(ls -d dist/flowline-*/ | head -n 1)"
+          test -x "${art}flowline" || { echo "::error::neojac build produced no program"; exit 1; }
+          platform="$(basename "$art" | sed 's/^flowline-//')"
+          name="flowline-${{ github.event.release.tag_name || github.sha }}-${platform}.tar.gz"
+          mkdir -p out
+          tar -czf "out/$name" -C dist "$(basename "$art")"
+          (cd out && sha256sum "$name" > "$name.sha256")
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          ls -l dist
+          ls -l out
 
-      # The bundle must never carry a local environment file.
-      - name: Check the .jab holds no env file
+      # The archive must never carry a local environment file.
+      - name: Check the archive holds no env file
         run: |
-          if tar -tzf "dist/${{ steps.build.outputs.name }}" | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
-            echo "::error::the .jab contains an env file"
+          if tar -tzf "out/${{ steps.build.outputs.name }}" | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
+            echo "::error::the archive contains an env file"
             exit 1
           fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.build.outputs.name }}
-          path: dist/
+          path: out/
 
       - name: Attach to the release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber
+          gh release upload "${{ github.event.release.tag_name }}" out/* --clobber
