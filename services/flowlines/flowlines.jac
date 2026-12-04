@@ -9,7 +9,6 @@ def transition(
     to: str, label: str, carries: str, trigger: str, github: str, keep: bool
 ) -> dict[str, str];
 
-@effects(reads=["WorkflowSteps"], writes=[])
 def read_flow_line_meta(box: WorkflowSteps) -> dict[str, str];
 
 walker:prot GetFlowLineMeta {
@@ -30,7 +29,6 @@ walker:prot RenameFlowLine {
 }
 
 glob STEP_TITLES: int = 2;
-@effects(reads=["WorkflowStep", "Task"], writes=[])
 def read_flow_line(
     box: WorkflowSteps, holder: Root, project_id: str, with_counts: bool, done_days: int
 ) -> list[StepView];
@@ -109,14 +107,10 @@ walker:prot SetStepRules(find_step) {
 }
 
 walker:prot DeleteStep(find_step) {
-    has reports: list[dict[str, any]] = [];
-
     can remove with WorkflowStep entry;
 }
 
 walker:prot DeleteFlowLine {
-    has reports: list[dict[str, any]] = [];
-
     can start with Root entry;
 
     can wipe with WorkflowSteps entry;
@@ -128,8 +122,7 @@ walker:prot LinkTransition {
         label: str = "",
         carries: str = "",
         trigger: str = "",
-        github_label: str = "",
-        reports: list[dict[str, any]] = [];
+        github_label: str = "";
 
     can start with Root entry;
     can link with WorkflowStep entry;
@@ -142,8 +135,7 @@ walker:prot LabelTransition {
         carries: str = "",
         trigger: str = "",
         github_label: str = "",
-        keep_label: bool = False,
-        reports: list[dict[str, any]] = [];
+        keep_label: bool = False;
 
     can start with Root entry;
     can relabel with WorkflowStep entry;
@@ -151,8 +143,7 @@ walker:prot LabelTransition {
 
 walker:prot UnlinkTransition {
     has from_id: str = "",
-        to_id: str = "",
-        reports: list[dict[str, any]] = [];
+        to_id: str = "";
 
     can start with Root entry;
     can unlink with WorkflowStep entry;

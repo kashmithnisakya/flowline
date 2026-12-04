@@ -1,23 +1,34 @@
 # events
 
-GitHub webhook receiver and its drain. The runtime's github signature
-scheme verifies a delivery before GithubEvent exists and runs it as the
-system identity, which can neither read nor write a workspace's graph (jobj
-is owner-gated), so the receiver only queues the delivery in the shared docs
-store. DrainGithubEvents applies it in the workspace's own session, and so
-does every SyncGithub call, before it touches GitHub.
+GitHub webhook receiver and its drain. A delivery is for no signed-in
+caller, so the receiver has `root.shared` and no workspace's graph: it only
+queues the delivery in the shared index. DrainGithubEvents applies it in the
+workspace's own session, and so does every SyncGithub call, before it touches
+GitHub.
 
-## GithubEvent.event
+## MAX_BODY_BYTES
 
-One delivery from the App's webhook. `event` and `delivery` come from
-the X-GitHub-Event and X-GitHub-Delivery headers, the rest are the
-payload's top-level keys. The report lands in GitHub's delivery log.
+The largest delivery read, 2 MiB.
 
-## GithubEvent.event_kind
+## signed
 
-Before pull_request: a review delivery carries both.
+Whether `signature` (the X-Hub-Signature-256 header) is the HMAC-SHA256 of
+the body under the App's webhook secret. jac-scale's runtime checked this
+before the walker ran; neojac gives a route the request as it came, so the
+app checks it. An empty secret refuses every delivery.
 
-## DrainGithubEvents.reports
+## event_kind
+
+The X-GitHub-Event header, or the payload's own shape where a caller sends
+none. A review is told before a pull request: a review delivery carries both.
+
+## github_event
+
+One delivery from the App's webhook, served at /webhook/GithubEvent, the
+address the GitHub App is configured with. The reply lands in GitHub's
+delivery log.
+
+## DrainGithubEvents
 
 Apply the deliveries queued for this workspace, oldest first, without
 calling GitHub. The board runs it on open through SyncGithub; this is

@@ -116,7 +116,8 @@ impl SaveAgent.start with Root entry {
     }
     target = resolve(self.agent_id);
     if isinstance(target, Agent) and owned(here, target) {
-        visit [target];
+        chosen: Agent = target;
+        visit [chosen];
     } else {
         report refusal("not_found", "Unknown agent.");
     }
@@ -161,7 +162,8 @@ impl SaveAgent.apply(holder: Root, a: Agent) {
 impl SetAgentEnabled.start with Root entry {
     target = resolve(self.agent_id);
     if isinstance(target, Agent) and owned(here, target) {
-        visit [target];
+        chosen: Agent = target;
+        visit [chosen];
     } else {
         report refusal("not_found", "Unknown agent.");
     }
@@ -180,60 +182,45 @@ impl SetAgentEnabled.flip with Agent entry {
     disengage;
 }
 
-impl clean_canvas(raw: dict[str, any]) -> dict[str, any] {
-    nodes: list[dict[str, any]] = [];
+impl clean_canvas(raw: Canvas) -> Canvas {
+    nodes: list[CanvasNode] = [];
     ids: list[str] = [];
-    for n in list(raw.get("nodes") or [])[:AGENT_SETUP["nodes"]] {
-        if not isinstance(n, dict) {
+    for n in raw.nodes[:AGENT_SETUP["nodes"]] {
+        nid = n.id[:40];
+        if not nid or nid in ids or n.kind not in AGENT_NODE_TYPES {
             continue;
-        }
-        nid = str(n.get("id") or "")[:40];
-        kind = str(n.get("type") or "");
-        if not nid or nid in ids or kind not in AGENT_NODE_TYPES {
-            continue;
-        }
-        cfg: dict[str, any] = {};
-        given = n.get("cfg");
-        if isinstance(given, dict) {
-            cfg = given;
         }
         keep: dict[str, str] = {};
-        tool = str(cfg.get("tool") or "");
+        tool = n.cfg.get("tool", "");
         if tool and tool_kind(tool) {
             keep["tool"] = tool;
         }
         for field in ["text", "expr", "who"] {
-            if field in cfg {
-                keep[field] = str(cfg[field])[:AGENT_SETUP["node_text"]];
+            if field in n.cfg {
+                keep[field] = n.cfg[field][:AGENT_SETUP["node_text"]];
             }
         }
         ids.append(nid);
-        nodes.append({
-            "id": nid,
-            "type": kind,
-            "x": max(0, min(4000, int(n.get("x") or 0))),
-            "y": max(0, min(4000, int(n.get("y") or 0))),
-            "cfg": keep,
-        });
+        nodes.append(
+            CanvasNode(
+                id=nid, kind=n.kind, x=max(0, min(4000, n.x)), y=max(0, min(4000, n.y)), cfg=keep
+            ),
+        );
     }
-    edges: list[dict[str, str]] = [];
-    for e in list(raw.get("edges") or [])[:AGENT_SETUP["edges"]] {
-        if not isinstance(e, dict) {
-            continue;
-        }
-        src = str(e.get("from") or "");
-        dst = str(e.get("to") or "");
-        if src in ids and dst in ids and src != dst {
-            edges.append({"id": str(e.get("id") or src + ">" + dst)[:60], "from": src, "to": dst});
+    edges: list[CanvasEdge] = [];
+    for e in raw.edges[:AGENT_SETUP["edges"]] {
+        if e.src in ids and e.dst in ids and e.src != e.dst {
+            edges.append(CanvasEdge(id=(e.id or e.src + ">" + e.dst)[:60], src=e.src, dst=e.dst));
         }
     }
-    return {"nodes": nodes, "edges": edges};
+    return Canvas(nodes=nodes, edges=edges);
 }
 
 impl SaveAgentCanvas.start with Root entry {
     target = resolve(self.agent_id);
     if isinstance(target, Agent) and owned(here, target) {
-        visit [target];
+        chosen: Agent = target;
+        visit [chosen];
     } else {
         report refusal("not_found", "Unknown agent.");
     }
@@ -249,7 +236,8 @@ impl SaveAgentCanvas.save with Agent entry {
 impl DeleteAgent.start with Root entry {
     target = resolve(self.agent_id);
     if isinstance(target, Agent) and owned(here, target) {
-        visit [target];
+        chosen: Agent = target;
+        visit [chosen];
     } else {
         report refusal("not_found", "Unknown agent.");
     }

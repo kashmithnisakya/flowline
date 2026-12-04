@@ -145,7 +145,8 @@ impl ListStepTasks.start with Root entry {
     ensure_tallies(here);
     target = resolve(self.step_id);
     if isinstance(target, WorkflowStep) and owned(here, target) {
-        visit [target];
+        chosen: WorkflowStep = target;
+        visit [chosen];
     } else {
         (p, size, start, end) = page_bounds(self.page, self.page_size, 50, 500);
         report TaskPage(rows=[], page=p, page_size=size, has_more=False, total=0);
@@ -211,18 +212,18 @@ impl ApplyTemplate.apply with WorkflowSteps entry {
     made: list[WorkflowStep] = [];
     order = 1024.0;
     raw_steps: list[dict[str, any]] = chosen["steps"];
-    for s in raw_steps {
-        kind = s["kind"] if s["kind"] in STEP_KINDS else "active";
+    for spec in raw_steps {
+        kind = spec["kind"] if spec["kind"] in STEP_KINDS else "active";
         fresh = here ++> WorkflowStep(
-            name=s["name"],
+            name=spec["name"],
             kind=kind,
-            color=s["color"],
-            owner=str(s["owner"]) if "owner" in s else "",
-            blurb=str(s["blurb"]) if "blurb" in s else "",
-            needs_due_date=bool(s["needs_due_date"]) if "needs_due_date" in s else False,
-            needs_pr=bool(s["needs_pr"]) if "needs_pr" in s else False,
-            x=s["x"],
-            y=s["y"],
+            color=spec["color"],
+            owner=str(spec["owner"]) if "owner" in spec else "",
+            blurb=str(spec["blurb"]) if "blurb" in spec else "",
+            needs_due_date=bool(spec["needs_due_date"]) if "needs_due_date" in spec else False,
+            needs_pr=bool(spec["needs_pr"]) if "needs_pr" in spec else False,
+            x=spec["x"],
+            y=spec["y"],
             sort_order=order,
             created_at=stamp,
             updated_at=stamp,
@@ -296,7 +297,8 @@ impl ApplyTemplate.apply with WorkflowSteps entry {
 impl find_step.locate with Root entry {
     target = resolve(self.step_id);
     if isinstance(target, WorkflowStep) and owned(here, target) {
-        visit [target];
+        chosen: WorkflowStep = target;
+        visit [chosen];
     }
 }
 
@@ -306,7 +308,8 @@ impl SaveStep.start with Root entry {
     if self.step_id {
         target = resolve(self.step_id);
         if isinstance(target, WorkflowStep) and owned(here, target) {
-            visit [target];
+            chosen: WorkflowStep = target;
+            visit [chosen];
         }
     } elif self.name.strip() {
         visit steps_box(here);
@@ -455,7 +458,8 @@ impl LinkTransition.start with Root entry {
         report {"ok": False, "error": "not_found"};
         disengage;
     }
-    visit [source];
+    chosen: WorkflowStep = source;
+    visit [chosen];
 }
 
 impl LinkTransition.link with WorkflowStep entry {
@@ -518,7 +522,8 @@ impl LabelTransition.start with Root entry {
         report {"ok": False, "error": "not_found"};
         disengage;
     }
-    visit [source];
+    chosen: WorkflowStep = source;
+    visit [chosen];
 }
 
 impl LabelTransition.relabel with WorkflowStep entry {
@@ -574,7 +579,8 @@ impl UnlinkTransition.start with Root entry {
         report {"ok": False, "error": "not_found"};
         disengage;
     }
-    visit [source];
+    chosen: WorkflowStep = source;
+    visit [chosen];
 }
 
 impl UnlinkTransition.unlink with WorkflowStep entry {

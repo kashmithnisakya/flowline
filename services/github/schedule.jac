@@ -1,13 +1,17 @@
 import os;
-import from jaclang { JacRuntime as Jac }
-import from jaclang.runtime.exceptions { MissingAnchorError }
+import time;
+import from stdjac { commit }
+
 def interval_seconds -> int;
 def max_workspaces -> int;
 
 glob SYNC_INTERVAL_SECONDS: int = interval_seconds(),
-     SYNC_MAX_WORKSPACES: int = max_workspaces();
+     SYNC_MAX_WORKSPACES: int = max_workspaces(),
+     last_pass: float = 0.0;
+
 def drop_dead_binding(installation_id: int, root_jid: str, why: str);
 def sync_workspace(root_jid: str, installation_id: int);
+def sync_due_workspaces;
 
-@schedule(trigger=ScheduleTrigger.STATIC, interval=SYNC_INTERVAL_SECONDS)
+@schedule(interval=10.0)
 def sync_connected_workspaces;

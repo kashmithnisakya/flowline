@@ -17,55 +17,6 @@ impl stamp_after(seconds: int) -> str {
     return when.isoformat() + "Z";
 }
 
-impl queued_workspaces(limit: int) -> list[str] {
-    try {
-        db = shared_store();
-        if db is None {
-            return [];
-        }
-        rows = db.rows(
-            "SELECT id FROM jac_docs WHERE collection = :c ORDER BY id LIMIT :n",
-            {"c": AI_QUEUE, "n": limit},
-        );
-        return [str(r[0]) for r in rows];
-    } except Exception as e {
-        log.warning("ai runner: could not read the queue: " + str(e));
-        return [];
-    }
-}
-
-impl drop_queued(root_jid: str) {
-    try {
-        db = shared_store();
-        if db is not None {
-            db.rows(
-                "DELETE FROM jac_docs WHERE collection = :c AND id = :i",
-                {"c": AI_QUEUE, "i": root_jid},
-            );
-        }
-    } except Exception as e {
-        log.warning("ai runner: could not drop " + root_jid + ": " + str(e));
-    }
-}
-
-impl in_workspace(root_jid: str, body: Callable) -> any {
-    try {
-        ctx = Jac.create_j_context(user_root=root_jid);
-    } except MissingAnchorError {
-        drop_queued(root_jid);
-        return None;
-    }
-    token = Jac.push_request_context(ctx);
-    try {
-        out = body(ctx.get_root());
-        Jac.commit();
-        return out;
-    } finally {
-        ctx.close();
-        Jac.reset_request_context(token);
-    }
-}
-
 impl due_runs(holder: Root, now: str) -> list[AgentRun] {
     due: list[AgentRun] = [];
     for box in [holder --> [?:AgentRuns]] {
@@ -223,7 +174,7 @@ impl claim(holder: Root) -> dict[str, any] {
 impl ask(job: dict[str, any]) -> dict[str, any] {
     started = time.monotonic();
     try {
-        out = await review_pr(
+        out = review_pr(
             token=job["token"],
             repo=job["repo"],
             pr_number=job["pr_number"],
@@ -236,7 +187,7 @@ impl ask(job: dict[str, any]) -> dict[str, any] {
             api_base=job["api_base"],
         );
         return {"job": job, "out": out, "ms": int((time.monotonic() - started) * 1000)};
-    } except BridgeError as e {
+    } except RemoteError as e {
         log.warning("ai runner: review service unavailable: " + str(e));
         return {
             "job": job,
@@ -256,8 +207,12 @@ impl ask(job: dict[str, any]) -> dict[str, any] {
 }
 
 impl ask_all(jobs: list[dict[str, any]]) -> list[dict[str, any]] {
-    answers: list[dict[str, any]] = list(await asyncio.gather(*[ask(j) for j in jobs]));
-    return answers;
+    if len(jobs) == 1 {
+        return [ask(jobs[0])];
+    }
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as pool {
+        return list(pool.map(ask, jobs));
+    }
 }
 
 impl send_back(holder: Root, run: AgentRun, t: Task, stamp: str) {
@@ -392,10 +347,13 @@ impl apply(holder: Root, results: list[dict[str, any]]) {
 }
 
 impl run_workspace(root_jid: str) {
-    claimed: any = in_workspace(root_jid, claim);
-    if claimed is None {
+    holder = workspace_root(root_jid);
+    if holder is None {
+        drop_queued(root_jid);
         return;
     }
+    claimed = claim(holder);
+    commit();
     jobs: list[dict[str, any]] = claimed["jobs"];
     if not jobs {
         if not claimed["left"] {
@@ -403,19 +361,24 @@ impl run_workspace(root_jid: str) {
         }
         return;
     }
-    results = asyncio.run(ask_all(jobs));
-    in_workspace(root_jid, lambda (holder: Root) { apply(holder, results); });
+    results = ask_all(jobs);
+    apply(holder, results);
+    commit();
 }
 
 impl run_ai_reviews {
+    now = time.monotonic();
+    if last_tick > 0.0 and now - last_tick < float(INTERVAL_SECONDS) {
+        return;
+    }
+    last_tick = now;
     if os.environ.get("FLOWLINE_AGENTS_PAUSED") == "1" {
         log.info("ai runner: paused by FLOWLINE_AGENTS_PAUSED, queued runs wait");
         return;
     }
     owner = lease_owner();
-    db = shared_store();
     for root_jid in queued_workspaces(WORKSPACES_PER_TICK) {
-        if db is None or not db.kv_acquire_lease("ai:" + root_jid, LEASE_SECONDS, owner) {
+        if not acquire_lease("ai:" + root_jid, LEASE_SECONDS, owner) {
             continue;
         }
         try {
@@ -423,7 +386,7 @@ impl run_ai_reviews {
         } except Exception as e {
             log.warning("ai runner: " + root_jid + " raised " + type(e).__name__ + ": " + str(e));
         } finally {
-            db.kv_release_lease("ai:" + root_jid, owner);
+            release_lease("ai:" + root_jid, owner);
         }
     }
 }

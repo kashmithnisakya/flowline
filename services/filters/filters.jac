@@ -13,8 +13,7 @@ def name_taken(sets: list[FilterSet], name: str, except_id: str) -> bool;
 
 walker:prot SetBoardFilters {
     has filters: dict[str, str] = {},
-        set_id: str = "",
-        reports: list[dict[str, any]] = [];
+        set_id: str = "";
 
     can start with Root entry;
 
@@ -25,8 +24,7 @@ walker:prot SaveFilterSet {
     has set_id: str = "",
         name: str = "",
         page: str = "board",
-        filters: dict[str, str] = {},
-        reports: list[dict[str, any]] = [];
+        filters: dict[str, str] = {};
 
     can start with Root entry;
 
@@ -36,8 +34,7 @@ walker:prot SaveFilterSet {
 }
 
 walker:prot DeleteFilterSet {
-    has set_id: str = "",
-        reports: list[dict[str, any]] = [];
+    has set_id: str = "";
 
     can start with Root entry;
 

@@ -1,8 +1,35 @@
+import from stdjac { jobj }
+
 def resolve(anchor_id: str) -> any;
 def on_attached(holder: any, fresh: any);
 def valid_full_name(full_name: str) -> bool;
-def is_container(owner: any) -> bool;
-def owned(holder: any, target: any) -> bool;
+def is_container(owner: Node) -> bool;
+def owned(holder: Node, target: Node) -> bool;
+
+obj CheckItem {
+    has id: str,
+        text: str,
+        done: bool = False;
+}
+
+obj CanvasNode {
+    has id: str,
+        kind: str,
+        x: int = 0,
+        y: int = 0,
+        cfg: dict[str, str] = {};
+}
+
+obj CanvasEdge {
+    has id: str,
+        src: str,
+        dst: str;
+}
+
+obj Canvas {
+    has nodes: list[CanvasNode] = [],
+        edges: list[CanvasEdge] = [];
+}
 
 node Project {
     has name: str,
@@ -75,7 +102,7 @@ node Task {
         pr_review_state: str = "",
         pr_review_at: str = "",
         done_at: str = "",
-        checklist: list[dict[str, any]] = [],
+        checklist: list[CheckItem] = [],
         start_date: str = "",
         ai_state: str = "",
         ai_queued_at: str = "",
@@ -103,7 +130,7 @@ node Task {
 glob NOTE_LEAD_MAX: int = 200;
 
 def note_lead(notes: str) -> str;
-def checklist_counts(items: list[dict[str, any]]) -> list[int];
+def checklist_counts(items: list[CheckItem]) -> list[int];
 
 node LogDay {
     has date: str,
@@ -176,7 +203,7 @@ node Agent {
         rules: str = "",
         model: str = "",
         enabled: bool = False,
-        canvas: dict[str, any] = {},
+        canvas: Canvas = Canvas(),
         created_at: str = "",
         updated_at: str = "";
 }
@@ -336,7 +363,7 @@ obj TaskView(TaskRow) {
         gh_synced_at: str = "",
         gh_assignees: list[str] = [],
         pr_review_state: str = "",
-        checklist: list[dict[str, any]] = [],
+        checklist: list[CheckItem] = [],
         refused: str = "";
 }
 
@@ -523,7 +550,7 @@ obj AgentView {
         model: str,
         enabled: bool,
         runs: bool,
-        canvas: dict[str, any],
+        canvas: Canvas,
         updated_at: str;
 }
 

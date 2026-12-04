@@ -17,7 +17,8 @@ impl ListProjects.gather with Projects entry {
 impl find_project.locate with Root entry {
     target = resolve(self.project_id);
     if isinstance(target, Project) and owned(here, target) {
-        visit [target];
+        chosen: Project = target;
+        visit [chosen];
     }
 }
 
@@ -28,7 +29,8 @@ impl SaveProject.start with Root entry {
     if self.project_id {
         target = resolve(self.project_id);
         if isinstance(target, Project) and owned(here, target) {
-            visit [target];
+            chosen: Project = target;
+            visit [chosen];
         }
     } else {
         visit projects_box(here);
@@ -67,15 +69,17 @@ impl AssignToProject.start with Root entry {
         disengage;
     }
     if owned(here, m) and owned(here, p) {
-        visit [m];
+        chosen: Member = m;
+        visit [chosen];
     }
 }
 
 impl AssignToProject.assign with Member entry {
-    p = resolve(self.project_id);
-    if not isinstance(p, Project) {
+    found = resolve(self.project_id);
+    if not isinstance(found, Project) {
         disengage;
     }
+    p: Project = found;
     if not [edge here ->:OnProject:-> p] {
         here +>:OnProject():+> p;
     }
@@ -90,15 +94,17 @@ impl UnassignFromProject.start with Root entry {
         disengage;
     }
     if owned(here, m) and owned(here, p) {
-        visit [m];
+        chosen: Member = m;
+        visit [chosen];
     }
 }
 
 impl UnassignFromProject.unassign with Member entry {
-    p = resolve(self.project_id);
-    if not isinstance(p, Project) {
+    found = resolve(self.project_id);
+    if not isinstance(found, Project) {
         disengage;
     }
+    p: Project = found;
     for e in [edge here ->:OnProject:-> p] {
         del e;
     }

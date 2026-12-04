@@ -1,4 +1,3 @@
-@effects(reads=["Project"], writes=[])
 def read_projects(box: Projects) -> list[Project];
 
 walker:prot ListProjects {

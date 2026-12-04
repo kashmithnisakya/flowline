@@ -234,7 +234,8 @@ impl ListTasks.start with Root entry {
         } elif fresh {
             report self.page_of(here, self.pool_of(here, [p]), [p]);
         } else {
-            visit [p];
+            chosen: Project = p;
+            visit [chosen];
         }
     } else {
         cut = None if fresh else self.store_page(here, []);
@@ -308,9 +309,9 @@ impl ListTasks.history_base(holder: Root, projects: list[Project], cutoff: str) 
         preds.append(QPred(field="priority", op="==", value=self.priority));
     }
     if self.estimated == "yes" {
-        preds.append(QPred(field="estimate", op=">", value=0.0));
+        preds.append(QPred(field="estimate", op=">", number=0.0));
     } elif self.estimated == "no" {
-        preds.append(QPred(field="estimate", op="<=", value=0.0));
+        preds.append(QPred(field="estimate", op="<=", number=0.0));
     }
     if self.assignee_id {
         m = resolve(self.assignee_id);
@@ -320,16 +321,16 @@ impl ListTasks.history_base(holder: Root, projects: list[Project], cutoff: str) 
         if projects {
             preds.append(QPred(field="project_id", op="==", value=jid(projects[0])));
         }
-        return HistoryBase(origin=[m], via="member", preds=preds);
+        return HistoryBase(member=m, via="member", preds=preds);
     }
     if projects {
-        return HistoryBase(origin=[projects[0]], via="project", preds=preds);
+        return HistoryBase(project=projects[0], via="project", preds=preds);
     }
     boxes = [holder --> [?:Projects]];
     if not boxes {
         return None;
     }
-    return HistoryBase(origin=[boxes[0]], via="box", preds=preds);
+    return HistoryBase(box=boxes[0], via="box", preds=preds);
 }
 
 impl ListTasks.store_order -> tuple[str, bool] {
@@ -613,7 +614,8 @@ impl TaskHistory.start with Root entry {
     if self.project_id {
         p = resolve(self.project_id);
         if isinstance(p, Project) and owned(here, p) {
-            visit [p];
+            chosen: Project = p;
+            visit [chosen];
         } else {
             report self.history_of([], [0, 0, 0]);
         }
@@ -667,7 +669,8 @@ impl CreateTask.start with Root entry {
     }
     p = resolve(self.project_id);
     if isinstance(p, Project) and owned(here, p) and p.active {
-        visit [p];
+        chosen: Project = p;
+        visit [chosen];
     }
 }
 
@@ -728,8 +731,9 @@ impl link_assignees(holder: Root, t: Task, wanted: list[str]) -> list[str] {
     }
     linked: list[str] = [];
     for aid in wanted {
-        m = resolve(aid);
-        if isinstance(m, Member) and owned(holder, m) and aid not in linked {
+        found = resolve(aid);
+        if isinstance(found, Member) and owned(holder, found) and aid not in linked {
+            m: Member = found;
             t +>:AssignedTo():+> m;
             linked.append(aid);
         }
@@ -740,7 +744,8 @@ impl link_assignees(holder: Root, t: Task, wanted: list[str]) -> list[str] {
 impl find_task.locate with Root entry {
     target = resolve(self.task_id);
     if isinstance(target, Task) and owned(here, target) {
-        visit [target];
+        chosen: Task = target;
+        visit [chosen];
     }
 }
 
@@ -834,25 +839,15 @@ impl ListTaskTitles.gather with Root entry {
     report [TaskTitle(id=jid(t), title=t.title) for t in picked[:size]];
 }
 
-impl checklist_rows(t: Task) -> list[dict[str, any]] {
-    rows: list[dict[str, any]] = [];
-    for item in t.checklist {
-        if isinstance(item, dict) and item.get("id") and item.get("text") {
-            rows.append({
-                "id": str(item["id"]),
-                "text": str(item["text"]),
-                "done": bool(item.get("done")),
-            });
-        }
-    }
-    return rows;
+impl checklist_rows(t: Task) -> list[CheckItem] {
+    return [CheckItem(id=item.id, text=item.text, done=item.done) for item in t.checklist];
 }
 
 impl AddChecklistItem.add with Task entry {
     text = self.text.strip()[:CHECKLIST_TEXT_MAX];
     rows = checklist_rows(here);
     if text and len(rows) < CHECKLIST_MAX {
-        rows.append({"id": short_id(), "text": text, "done": False});
+        rows.append(CheckItem(id=short_id(), text=text, done=False));
         here.checklist = rows;
         here.updated_at = now_iso();
     }
@@ -865,20 +860,20 @@ impl SetChecklistItem.put with Task entry {
     checked = "";
     changed = False;
     for item in rows {
-        if item["id"] != self.item_id {
+        if item.id != self.item_id {
             continue;
         }
         fresh = self.text.strip()[:CHECKLIST_TEXT_MAX];
-        if fresh and fresh != item["text"] {
-            item["text"] = fresh;
+        if fresh and fresh != item.text {
+            item.text = fresh;
             changed = True;
         }
-        if self.done == "yes" and not item["done"] {
-            item["done"] = True;
-            checked = str(item["text"]);
+        if self.done == "yes" and not item.done {
+            item.done = True;
+            checked = item.text;
             changed = True;
-        } elif self.done == "no" and item["done"] {
-            item["done"] = False;
+        } elif self.done == "no" and item.done {
+            item.done = False;
             changed = True;
         }
     }
@@ -888,7 +883,7 @@ impl SetChecklistItem.put with Task entry {
         if checked {
             ticked = 0;
             for item in rows {
-                if item["done"] {
+                if item.done {
                     ticked = ticked + 1;
                 }
             }
@@ -906,7 +901,7 @@ impl SetChecklistItem.put with Task entry {
 
 impl RemoveChecklistItem.remove with Task entry {
     rows = checklist_rows(here);
-    kept = [item for item in rows if item["id"] != self.item_id];
+    kept = [item for item in rows if item.id != self.item_id];
     if len(kept) != len(rows) {
         here.checklist = kept;
         here.updated_at = now_iso();

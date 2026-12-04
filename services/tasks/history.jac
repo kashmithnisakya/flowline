@@ -1,5 +1,3 @@
-import from jaclang.lib.jaclib { GraphQuery, QHop, QPred, QOrder, EdgeDir, refs }
-
 glob SORT_FIELDS: dict[str, str] = {
     "title": "title_key",
     "category": "category_key",
@@ -10,10 +8,21 @@ glob SORT_FIELDS: dict[str, str] = {
     "updated": "updated_at",
 };
 
+glob NUMBER_FIELDS: list[str] = ["estimate", "sort_order", "priority_rank"];
+
+obj QPred {
+    has field: str,
+        op: str,
+        value: str = "",
+        number: float = 0.0;
+}
+
 obj HistoryBase {
-    has origin: list[any],
-        via: str,
-        preds: list[QPred];
+    has via: str,
+        preds: list[QPred],
+        member: Member | None = None,
+        project: Project | None = None,
+        box: Projects | None = None;
 }
 
 obj Column {
@@ -21,15 +30,13 @@ obj Column {
         parts: list[list[QPred]];
 }
 
-def task_query(base: HistoryBase, extra: list[QPred], order: list[QOrder]) -> GraphQuery;
+def text_of(t: Task, field: str) -> str;
+def number_of(t: Task, field: str) -> float;
+def meets(t: Task, preds: list[QPred]) -> bool;
+def base_tasks(base: HistoryBase) -> list[Task];
+def part_rows(base: HistoryBase, extra: list[QPred]) -> list[Task];
 def part_count(base: HistoryBase, extra: list[QPred]) -> int;
-
 def parts_count(base: HistoryBase, parts: list[list[QPred]]) -> int;
-def part_window(
-    base: HistoryBase, extra: list[QPred], order: list[QOrder], start: int, stop: int
-) -> list[Task];
-def field_order(field: str, desc: bool) -> list[QOrder];
-
 def by_field(rows: list[Task], field: str, desc: bool);
 def sorted_window(
     base: HistoryBase, parts: list[list[QPred]], field: str, desc: bool, start: int, end: int

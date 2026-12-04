@@ -1,0 +1,18 @@
+# Written by neojac: what each ecosystem's own resolver pinned for jac.toml.
+# `neojac install --frozen` installs exactly this.
+version = 2
+
+[pypi]
+resolved = [
+    "certifi==2026.11.20",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "idna==3.21",
+    "prometheus_client==0.26.0",
+    "pycparser==3.12",
+    "PyJWT==2.15.1",
+    "requests==2.34.2",
+    "urllib3==2.8.0",
+]
+inputs = "c073c37063af33ab5511f954dd36c877d2ed6b3fda80651475640856c8ed07b8"

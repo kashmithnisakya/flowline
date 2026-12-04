@@ -830,7 +830,8 @@ impl ImportIssues.pull with Root entry {
     if isinstance(proj, Project) and owned(here, proj) {
         homes = [proj];
     } elif isinstance(repo_node, Repo) {
-        homes = [repo_node <-:HasRepo:<- [?:Project]];
+        linked_repo: Repo = repo_node;
+        homes = [linked_repo <-:HasRepo:<- [?:Project]];
     }
     if not homes {
         report {

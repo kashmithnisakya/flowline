@@ -10,3 +10,9 @@ exclude = ["docs/*", "tests/*", "brand/*", "components/*", "pages/*", "lib/*", "
 
 [test]
 directories = ["."]
+
+[dependencies.pypi]
+requests = "~=2.34"
+pyjwt = "~=2.15"
+cryptography = "~=51.0"
+prometheus_client = "~=0.26"

@@ -8,17 +8,12 @@ import jwt;
 import json;
 import logging;
 import from urllib.parse { quote }
-import from jaclang.server.shared_store { shared_store }
 
 glob log: logging.Logger = logging.getLogger("flowline.github"),
      GITHUB_API: str = os.environ.get("GITHUB_API_BASE") or "https://api.github.com",
      GITHUB_WEB: str = os.environ.get("GITHUB_WEB_BASE") or "https://github.com",
      TOKEN_CACHE: dict[str, dict[str, any]] = {},
-     INSTALL_INDEX: str = "gh_installations",
-     DELIVERIES: str = "gh_deliveries",
-     REPO_LISTS: str = "gh_repo_lists",
-     SYNC_LEASE: str = "sync:",
-     log: logging.Logger = logging.getLogger("flowline.github");
+     SYNC_LEASE: str = "sync:";
 
 def app_id -> str;
 
@@ -35,40 +30,15 @@ def app_jwt -> str;
 def installation_token(installation_id: int) -> str;
 
 def forget_installation(installation_id: int);
-def bind_installation(installation_id: int, root_jid: str) -> bool;
 
-def unbind_installation(installation_id: int) -> bool;
-def release_binding(installation_id: int, root_jid: str) -> bool;
-def root_for_installation(installation_id: int) -> str;
-def due_installations(limit: int = 0) -> list[dict[str, any]];
 def bot_login -> str;
-def utc_stamp -> str;
 
-def enqueue_delivery(installation_id: int, delivery_id: str, payload: dict[str, any]) -> str;
-
-def pending_deliveries(installation_id: int, limit: int) -> list[dict[str, any]];
-
-def mark_delivered(delivery_id: str, applied_at: str, outcome: str);
-def purge_deliveries(installation_id: int, before: str);
-
-def drop_deliveries(installation_id: int);
-def touch_installation(installation_id: int, seen_at: str);
-
-def note_sync_at(installation_id: int);
-
-def installation_seen_at(installation_id: int) -> str;
 def lease_owner -> str;
 
 def acquire_sync_lease(root_jid: str, owner: str, ttl_seconds: int) -> bool;
 
 def release_sync_lease(root_jid: str, owner: str);
-def list_key(repo_id: str, kind: str, state: str) -> str;
 
-def store_repo_list(
-    repo_id: str, kind: str, state: str, items: list[dict[str, any]], has_more: bool, synced_at: str
-) -> bool;
-def read_repo_list(repo_id: str, kind: str, state: str) -> dict[str, any];
-def drop_repo_lists(repo_id: str);
 def clock -> float;
 def safe_error(status: int, body: any) -> dict[str, any];
 def gh_request(

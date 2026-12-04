@@ -1,41 +1,3 @@
-impl slot -> dict[str, any] {
-    return _slots.setdefault(threading.get_ident(), {"model": "", "usage": None, "models": {}});
-}
-
-impl reviewer -> any {
-    mine = slot();
-    name = str(mine["model"] or os.environ.get("LLM_MODEL") or "gpt-4o-mini");
-    held = str(mine.get("api_key") or "");
-    if held {
-        return Model(model_name=name, api_key=held, api_base=str(mine.get("api_base") or ""));
-    }
-    if name not in mine["models"] {
-        mine["models"][name] = Model(model_name=name);
-    }
-    return mine["models"][name];
-}
-
-impl note_usage(record: dict[str, any]) {
-    bucket: any = slot()["usage"];
-    if bucket is None {
-        return;
-    }
-    total = (record.get("tokens") or {}).get("total") or {};
-    with bucket["lock"] {
-        bucket["in"] = bucket["in"] + int(total.get("prompt_tokens") or 0);
-        bucket["out"] = bucket["out"] + int(total.get("completion_tokens") or 0);
-        bucket["cost"] = bucket["cost"] + float(total.get("cost") or 0.0);
-    }
-}
-
-impl hook_usage {
-    if not _hooked {
-        _hooked.append(True);
-        register_agent_callback(note_usage);
-        litellm.request_timeout = CALL_TIMEOUT;
-    }
-}
-
 impl added_lines(patch: str) -> list[int] {
     out: list[int] = [];
     line = 0;
@@ -153,30 +115,14 @@ impl fake_file(path: str, patch: str) -> FileReview {
     return FileReview(findings=found, risk="low");
 }
 
-impl review_one(
-    f: dict[str, any],
-    intent: str,
-    guidance: str,
-    model: str,
-    bucket: dict[str, any],
-    creds: dict[str, str],
-) -> FileReview {
+impl review_one(f: dict[str, any], intent: str, guidance: str, creds: Creds) -> FileOutcome {
     path = str(f.get("filename") or "");
     patch = str(f.get("patch") or "");
+    used = ByUsage();
     if os.environ.get("FLOWLINE_FAKE_LLM") == "1" {
-        return fake_file(path, patch);
+        return FileOutcome(review=fake_file(path, patch), used=used);
     }
-    slot()["model"] = model;
-    slot()["usage"] = bucket;
-    slot()["api_key"] = creds["api_key"];
-    slot()["api_base"] = creds["api_base"];
-    try {
-        return review_file(intent, guidance, path, patch);
-    } finally {
-        slot()["usage"] = None;
-        slot()["api_key"] = "";
-        slot()["api_base"] = "";
-    }
+    return FileOutcome(review=review_file(intent, guidance, path, patch, creds, used), used=used);
 }
 
 impl severity_rank(f: Finding) -> int {
@@ -184,16 +130,13 @@ impl severity_rank(f: Finding) -> int {
 }
 
 impl model_failure(e: Exception) -> dict[str, any] {
-    if isinstance(e, AuthenticationError)
-        or isinstance(e, ModelNotFoundError)
-        or isinstance(e, ConfigurationError)
-    {
+    if isinstance(e, ProviderRefused) {
         return {
             "error": "The model provider refused the review: check the key and the model.",
             "retryable": False,
         };
     }
-    if isinstance(e, OutputConversionError) {
+    if isinstance(e, AnswerUnread) or isinstance(e, CodecError) {
         return {"error": "The model's answer could not be read.", "retryable": False};
     }
     return {"error": "The model did not answer: " + type(e).__name__ + ".", "retryable": True};
@@ -214,19 +157,24 @@ impl run_review(
     }
     parts = trim(got["files"]);
     fake = os.environ.get("FLOWLINE_FAKE_LLM") == "1";
-    hook_usage();
     name = "fake" if fake else (model or os.environ.get("LLM_MODEL") or "gpt-4o-mini");
-    bucket: dict[str, any] = {"in": 0, "out": 0, "cost": 0.0, "lock": threading.Lock()};
+    held = Creds(
+        model=name,
+        api_key=str(creds.get("api_key") or ""),
+        api_base=str(creds.get("api_base") or ""),
+    );
+    spent = ByUsage();
+    kept: list[dict[str, any]] = parts["kept"];
+    skipped: list[str] = parts["skipped"];
     findings: list[Finding] = [];
     try {
         with concurrent.futures.ThreadPoolExecutor(max_workers=FILE_WORKERS) as pool {
-            jobs = [
-                pool.submit(review_one, f, intent, guidance, model, bucket, creds)
-                for f in parts["kept"]
-            ];
-            for (f, job) in zip(parts["kept"], jobs) {
+            jobs = [pool.submit(review_one, f, intent, guidance, held) for f in kept];
+            for (f, job) in zip(kept, jobs) {
+                done: FileOutcome = job.result();
+                spent.add(done.used);
                 allowed = added_lines(str(f.get("patch") or ""));
-                for item in job.result().findings {
+                for item in done.review.findings {
                     if item.line in allowed {
                         item.path = str(f.get("filename") or "");
                         findings.append(item);
@@ -237,19 +185,9 @@ impl run_review(
         findings.sort(key=severity_rank);
         summary = "";
         if fake {
-            summary = "The fake reviewer read " + str(len(parts["kept"])) + " files.";
-        } elif findings or parts["skipped"] {
-            slot()["model"] = model;
-            slot()["usage"] = bucket;
-            slot()["api_key"] = creds["api_key"];
-            slot()["api_base"] = creds["api_base"];
-            try {
-                merged = summarise_review(intent, findings, parts["skipped"]);
-            } finally {
-                slot()["usage"] = None;
-                slot()["api_key"] = "";
-                slot()["api_base"] = "";
-            }
+            summary = "The fake reviewer read " + str(len(kept)) + " files.";
+        } elif findings or skipped {
+            merged = summarise_review(intent, findings, skipped, held, spent);
             summary = merged.summary;
             findings = [
                 m
@@ -257,7 +195,7 @@ impl run_review(
                 if any([m.path == x.path and m.line == x.line for x in findings])
             ];
         } else {
-            summary = "No problems found in " + str(len(parts["kept"])) + " files.";
+            summary = "No problems found in " + str(len(kept)) + " files.";
         }
     } except Exception as e {
         failure = model_failure(e);
@@ -268,10 +206,10 @@ impl run_review(
         "ok": True,
         "summary": summary,
         "findings": findings,
-        "skipped": parts["skipped"],
+        "skipped": skipped,
         "model": name,
-        "tokens_in": bucket["in"],
-        "tokens_out": bucket["out"],
-        "cost_usd": bucket["cost"],
+        "tokens_in": spent.input_tokens,
+        "tokens_out": spent.output_tokens,
+        "cost_usd": spent.cost or 0.0,
     };
 }

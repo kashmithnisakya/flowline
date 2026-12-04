@@ -1,5 +1,4 @@
 def link_roles(m: Member, names: list[str], rbox: Roles);
-@effects(reads=["Member", "Project", "Role"], writes=[])
 def read_members(box: Members) -> list[MemberView];
 
 walker:prot ListMembers {
@@ -43,7 +42,6 @@ walker:prot ArchiveMember(find_member) {
     can archive with Member entry;
 }
 
-@effects(reads=["Role"], writes=[])
 def read_roles(box: Roles) -> list[RoleView];
 
 walker:prot ListRoles {
@@ -59,8 +57,7 @@ walker:prot SaveRole {
         new_name: str = "",
         blurb: str = "",
         color: str = "",
-        touch_blurb: bool = False,
-        reports: list[dict[str, any]] = [];
+        touch_blurb: bool = False;
 
     can start with Root entry;
 
@@ -68,8 +65,7 @@ walker:prot SaveRole {
 }
 
 walker:prot DeleteRole {
-    has name: str = "",
-        reports: list[dict[str, any]] = [];
+    has name: str = "";
 
     can start with Root entry;
 
@@ -78,7 +74,6 @@ walker:prot DeleteRole {
     def clear_owners(holder: Root, said: str);
 }
 
-@effects(reads=["Repo", "Project"], writes=[])
 def read_repos(holder: Root) -> list[RepoView];
 
 walker:prot ListRepos {

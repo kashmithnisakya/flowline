@@ -44,3 +44,15 @@ than offering it again at the head of the next tick.
 
 Stamped even when the pass failed: a workspace that fails every
 time must not hold the head of the queue.
+
+## sync_connected_workspaces
+
+neojac fixes a scheduled function's interval as the program compiles, and
+Flowline's is a deployment's to choose (FLOWLINE_SYNC_INTERVAL_SECONDS). So
+the function is due every ten seconds, the least the knob allows, and does
+nothing until the chosen interval has passed since its last pass.
+
+## sync_workspace
+
+A scheduled function runs for no caller, so `root` is no one's there: the
+workspace's root is looked up by its id and the pass is spawned on it.

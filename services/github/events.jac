@@ -1,6 +1,11 @@
+import os;
+import json;
+import hmac;
 import logging;
+import from stdjac { Request, Response }
 
 glob log: logging.Logger = logging.getLogger("flowline.github"),
+     MAX_BODY_BYTES: int = 2097152,
      QUEUED_EVENTS: list[str] = [
          "issues",
          "pull_request",
@@ -11,32 +16,15 @@ glob log: logging.Logger = logging.getLogger("flowline.github"),
      ];
 
 def outcome(kind: str, detail: str = "") -> dict[str, any];
+def answer(status: int, said: dict[str, any]) -> Response;
+def signed(secret: str, body: bytes, signature: str) -> bool;
+def part(payload: dict[str, any], name: str) -> dict[str, any];
+def event_kind(event: str, payload: dict[str, any]) -> str;
+def receive(event: str, delivery: str, payload: dict[str, any]) -> dict[str, any];
 
-@restspec(protocol=APIProtocol.WEBHOOK, scheme="github")
-walker:prot GithubEvent {
-    has event: str = "",
-        delivery: str = "",
-        action: str = "",
-        installation: dict[str, any] = {},
-        repository: dict[str, any] = {},
-        issue: dict[str, any] = {},
-        pull_request: dict[str, any] = {},
-        sender: dict[str, any] = {},
-        review: dict[str, any] = {},
-        sub_issue: dict[str, any] = {},
-        parent_issue: dict[str, any] = {},
-        sub_issue_repo: dict[str, any] = {},
-        parent_issue_repo: dict[str, any] = {},
-        repositories_removed: list[dict[str, any]] = [],
-        reports: list[dict[str, any]] = [];
-
-    def event_kind -> str;
-
-    can receive with Root entry;
-}
+@restspec(method=HTTPMethod.POST, path="/webhook/GithubEvent")
+def:pub github_event(asked: Request) -> Response;
 
 walker:prot DrainGithubEvents {
-    has reports: list[dict[str, any]] = [];
-
     can drain with Root entry;
 }

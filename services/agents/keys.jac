@@ -48,8 +48,7 @@ walker:prot SaveProviderKey {
     has provider: str = "",
         api_key: str = "",
         base_url: str = "",
-        custom_model: str = "",
-        reports: list[dict[str, any]] = [];
+        custom_model: str = "";
 
     can start with Root entry;
 
@@ -57,8 +56,7 @@ walker:prot SaveProviderKey {
 }
 
 walker:prot RemoveProviderKey {
-    has provider: str = "",
-        reports: list[dict[str, any]] = [];
+    has provider: str = "";
 
     can start with Root entry;
 
@@ -66,16 +64,14 @@ walker:prot RemoveProviderKey {
 }
 
 walker:prot TestProvider {
-    has provider: str = "",
-        reports: list[dict[str, any]] = [];
+    has provider: str = "";
 
     can start with Root entry;
 }
 
 walker:prot SaveAiLimits {
     has default_model: str = "",
-        daily_tokens: int = 500000,
-        reports: list[dict[str, any]] = [];
+        daily_tokens: int = 500000;
 
     can start with Root entry;
 

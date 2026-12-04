@@ -1,19 +1,116 @@
-impl task_query(base: HistoryBase, extra: list[QPred], order: list[QOrder]) -> GraphQuery {
-    preds = base.preds + extra;
-    hops: list[QHop] = [];
-    if base.via == "member" {
-        hops.append(QHop(dir=EdgeDir.IN.value, edge=AssignedTo, nd=Task, preds=preds));
-    } elif base.via == "project" {
-        hops.append(QHop(dir=EdgeDir.OUT.value, nd=Task, preds=preds));
-    } else {
-        hops.append(QHop(dir=EdgeDir.OUT.value, nd=Project));
-        hops.append(QHop(dir=EdgeDir.OUT.value, nd=Task, preds=preds));
+impl text_of(t: Task, field: str) -> str {
+    match field {
+        case "status":
+            return t.status;
+        case "step_id":
+            return t.step_id;
+        case "done_at":
+            return t.done_at;
+        case "category":
+            return t.category;
+        case "priority":
+            return t.priority;
+        case "project_id":
+            return t.project_id;
+        case "title_key":
+            return t.title_key;
+        case "category_key":
+            return t.category_key;
+        case "due_key":
+            return t.due_key;
+        case "created_at":
+            return t.created_at;
+        case "updated_at":
+            return t.updated_at;
+        case _:
+            return t.row_key;
     }
-    return GraphQuery(base.origin, hops=hops, order=order);
+}
+
+impl number_of(t: Task, field: str) -> float {
+    match field {
+        case "estimate":
+            return t.estimate;
+        case "priority_rank":
+            return float(t.priority_rank);
+        case _:
+            return t.sort_order;
+    }
+}
+
+impl meets(t: Task, preds: list[QPred]) -> bool {
+    for p in preds {
+        if p.field in NUMBER_FIELDS {
+            have = number_of(t, p.field);
+            if p.op == "==" and not (have == p.number) {
+                return False;
+            }
+            if p.op == "!=" and not (have != p.number) {
+                return False;
+            }
+            if p.op == "<" and not (have < p.number) {
+                return False;
+            }
+            if p.op == "<=" and not (have <= p.number) {
+                return False;
+            }
+            if p.op == ">" and not (have > p.number) {
+                return False;
+            }
+            if p.op == ">=" and not (have >= p.number) {
+                return False;
+            }
+        } else {
+            said = text_of(t, p.field);
+            if p.op == "==" and not (said == p.value) {
+                return False;
+            }
+            if p.op == "!=" and not (said != p.value) {
+                return False;
+            }
+            if p.op == "<" and not (said < p.value) {
+                return False;
+            }
+            if p.op == "<=" and not (said <= p.value) {
+                return False;
+            }
+            if p.op == ">" and not (said > p.value) {
+                return False;
+            }
+            if p.op == ">=" and not (said >= p.value) {
+                return False;
+            }
+        }
+    }
+    return True;
+}
+
+impl base_tasks(base: HistoryBase) -> list[Task] {
+    m = base.member;
+    p = base.project;
+    b = base.box;
+    if base.via == "member" and m is not None {
+        return [m <-:AssignedTo:<-];
+    }
+    if base.via == "project" and p is not None {
+        return [p --> [?:Task]];
+    }
+    rows: list[Task] = [];
+    if b is not None {
+        for each in [b --> [?:Project]] {
+            rows.extend([each --> [?:Task]]);
+        }
+    }
+    return rows;
+}
+
+impl part_rows(base: HistoryBase, extra: list[QPred]) -> list[Task] {
+    preds = base.preds + extra;
+    return [t for t in base_tasks(base) if meets(t, preds)];
 }
 
 impl part_count(base: HistoryBase, extra: list[QPred]) -> int {
-    return len(refs(task_query(base, extra, []), lazy=True));
+    return len(part_rows(base, extra));
 }
 
 impl parts_count(base: HistoryBase, parts: list[list[QPred]]) -> int {
@@ -24,37 +121,21 @@ impl parts_count(base: HistoryBase, parts: list[list[QPred]]) -> int {
     return n;
 }
 
-impl part_window(
-    base: HistoryBase, extra: list[QPred], order: list[QOrder], start: int, stop: int
-) -> list[Task] {
-    rows: list[Task] = [];
-    for t in refs(task_query(base, extra, order), slc=slice(start, stop)) {
-        if isinstance(t, Task) {
-            rows.append(t);
-        }
-    }
-    return rows;
-}
-
-impl field_order(field: str, desc: bool) -> list[QOrder] {
-    return [QOrder(field=field, desc=desc), QOrder(field="row_key")];
-}
-
 impl by_field(rows: list[Task], field: str, desc: bool) {
-    rows.sort(key=lambda (t: Task) { t.row_key });
-    rows.sort(key=lambda (t: Task) { getattr(t, field); }, reverse=desc);
+    rows.sort(key=lambda (t: Task) -> str { t.row_key });
+    if field in NUMBER_FIELDS {
+        rows.sort(key=lambda (t: Task) -> float { number_of(t, field) }, reverse=desc);
+    } else {
+        rows.sort(key=lambda (t: Task) -> str { text_of(t, field) }, reverse=desc);
+    }
 }
 
 impl sorted_window(
     base: HistoryBase, parts: list[list[QPred]], field: str, desc: bool, start: int, end: int
 ) -> list[Task] {
-    order = field_order(field, desc);
-    if len(parts) == 1 {
-        return part_window(base, parts[0], order, start, end);
-    }
     pool: list[Task] = [];
     for extra in parts {
-        pool.extend(part_window(base, extra, order, 0, end));
+        pool.extend(part_rows(base, extra));
     }
     by_field(pool, field, desc);
     return pool[start:end];
@@ -62,8 +143,8 @@ impl sorted_window(
 
 impl board_columns(holder: Root) -> list[Column] {
     steps = steps_of(holder);
-    steps.sort(key=lambda (s: WorkflowStep) { s.sort_order });
-    steps.sort(key=lambda (s: WorkflowStep) { s.x });
+    steps.sort(key=lambda (s: WorkflowStep) -> float { s.sort_order });
+    steps.sort(key=lambda (s: WorkflowStep) -> float { s.x });
     columns: list[Column] = [];
     if len(steps) == 0 {
         for st in STATUSES {
@@ -96,7 +177,6 @@ impl column_window(
     if desc {
         walk.reverse();
     }
-    order = field_order("sort_order", False);
     rows: list[Task] = [];
     offset = start;
     size = end - start;
@@ -107,7 +187,7 @@ impl column_window(
         need = offset + size - len(rows);
         pool: list[Task] = [];
         for extra in c.parts {
-            pool.extend(part_window(base, extra, order, 0, need));
+            pool.extend(part_rows(base, extra));
         }
         if len(pool) <= offset {
             offset = offset - len(pool);

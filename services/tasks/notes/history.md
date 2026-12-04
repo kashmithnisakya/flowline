@@ -1,13 +1,20 @@
 # history
 
-The tasks table's history scopes, paged in the store. Scope, filters and sort
-are picked per request, so the query is assembled from the parts a graph
-reference compiles to (jaclang.lib.jaclib) instead of one literal per
-combination. Every field it names is fixed in this module.
+The tasks table's history scopes. Scope, filters and sort are picked per
+request, so a query is a list of predicates over a Task's fields and an order.
+neojac's store answers rows by their ids and has no query language, so the
+predicates are applied here, in memory, to the tasks the base reaches. Every
+field a predicate or an order names is fixed in this module (text_of,
+number_of).
 
 ## SORT_FIELDS
 
-The table's sort columns and the Task field the store orders each by.
+The table's sort columns and the Task field each orders by.
+
+## QPred
+
+One test of a Task's field: `value` for a text field, `number` for one of
+NUMBER_FIELDS.
 
 ## HistoryBase
 
@@ -19,26 +26,14 @@ task it answers must meet.
 
 A board column as the disjoint task sets it holds, each a predicate list.
 
-## part_count
+## by_field
 
-How many tasks a part holds. A graph reference under len() is a count in
-the store only without a signed-in caller on jac 0.37.21; for a tenant it
-loads the matching rows (jaseci-labs/jac#9416), so callers count only
-under a filter, where the tallies cannot answer.
-
-## part_window
-
-Rows [start, stop) of one part in `order`.
-
-## field_order
-
-The order a sort answers in, the unique row_key breaking ties: the same
-as a Python sort by row_key and then by the field, reversed or not.
+The order a sort answers in, the unique row_key breaking ties: a sort by
+row_key and then, stably, by the field, reversed or not.
 
 ## sorted_window
 
-Rows [start, end) across disjoint parts in `field` order. One part pages
-in the store; several each answer their first `end` rows, merged here.
+Rows [start, end) across disjoint parts in `field` order.
 
 ## board_columns
 
@@ -50,6 +45,5 @@ the flow line lacks goes to the first column). No flow line: the statuses.
 ## column_window
 
 Rows [start, end) in board column order (reversed when `desc`), cards in
-board order within a column. Each column answers at most the rows the page
-still needs past the offset; a column that answers fewer is whole, so its
-size comes off the offset. No count: the cost is the page's end.
+board order within a column. A column that holds no more than the offset
+comes off the offset whole.

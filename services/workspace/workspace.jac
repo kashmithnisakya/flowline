@@ -14,20 +14,6 @@ obj WorkspaceView {
 }
 
 def workspace_view(holder: Root) -> WorkspaceView;
-@effects(
-    reads=[
-        "Member",
-        "Project",
-        "Role",
-        "WorkflowSteps",
-        "WorkflowStep",
-        "Repo",
-        "FilterSets",
-        "FilterSet",
-        "GithubConnection",
-    ],
-    writes=[],
-)
 def read_workspace(holder: Root) -> WorkspaceView;
 
 walker:prot GetWorkspace {

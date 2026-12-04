@@ -25,7 +25,6 @@ def token_of(c: any) -> str;
 def mark_invalid(c: any, result: dict[str, any]);
 
 def not_connected -> dict[str, any];
-@effects(reads=["GithubConnection"], writes=[])
 def read_connection(holder: Root) -> GithubConnectionView;
 
 walker:prot GithubStatus {
@@ -35,29 +34,24 @@ walker:prot GithubStatus {
 }
 
 walker:prot StartGithubInstall {
-    has reports: list[dict[str, any]] = [];
-
     can begin with Root entry;
 }
 
 walker:prot CompleteGithubInstall {
     has code: str = "",
         installation_id: int = 0,
-        state: str = "",
-        reports: list[dict[str, any]] = [];
+        state: str = "";
 
     can finish with Root entry;
 }
 
 walker:prot DisconnectGithub {
-    has reports: list[dict[str, any]] = [];
     can disconnect with Root entry;
 }
 
 walker:prot ListGithubRepos {
     has query: str = "",
-        page: int = 1,
-        reports: list[dict[str, any]] = [];
+        page: int = 1;
 
     can browse with Root entry;
 }
@@ -96,8 +90,7 @@ walker:prot ListRepoIssues {
     has repo_id: str = "",
         state: str = "open",
         page: int = 1,
-        refresh: bool = False,
-        reports: list[dict[str, any]] = [];
+        refresh: bool = False;
 
     can browse with Root entry;
 }
@@ -106,8 +99,7 @@ walker:prot ListRepoPulls {
     has repo_id: str = "",
         state: str = "open",
         page: int = 1,
-        refresh: bool = False,
-        reports: list[dict[str, any]] = [];
+        refresh: bool = False;
 
     can browse with Root entry;
 }
@@ -117,8 +109,7 @@ walker:prot SearchRepoItems {
         kind: str = "issues",
         query: str = "",
         state: str = "open",
-        page: int = 1,
-        reports: list[dict[str, any]] = [];
+        page: int = 1;
 
     can search with Root entry;
 }
@@ -146,47 +137,41 @@ walker:prot ImportIssues {
         numbers: list[int] = [],
         project_id: str = "",
         status: str = "Backlog",
-        step_id: str = "",
-        reports: list[dict[str, any]] = [];
+        step_id: str = "";
 
     can pull with Root entry;
 }
 
 walker:prot CreateIssueFromTask(find_task) {
-    has repo_id: str = "",
-        reports: list[dict[str, any]] = [];
+    has repo_id: str = "";
 
     can push with Task entry;
 }
 
 walker:prot SetRepoAutoSync {
     has repo_id: str = "",
-        enabled: bool = False,
-        reports: list[dict[str, any]] = [];
+        enabled: bool = False;
 
     can put with Root entry;
 }
 
 walker:prot SetRepoAutoDone {
     has repo_id: str = "",
-        enabled: bool = False,
-        reports: list[dict[str, any]] = [];
+        enabled: bool = False;
 
     can put with Root entry;
 }
 
 walker:prot SetRepoLabelSync {
     has repo_id: str = "",
-        enabled: bool = False,
-        reports: list[dict[str, any]] = [];
+        enabled: bool = False;
 
     can put with Root entry;
 }
 
 walker:prot SetRepoAutoClose {
     has repo_id: str = "",
-        enabled: bool = False,
-        reports: list[dict[str, any]] = [];
+        enabled: bool = False;
 
     can put with Root entry;
 }
@@ -280,8 +265,7 @@ def refresh_repo_lists(ctx: SyncContext, full_name: str) -> bool;
 walker:prot SyncGithub {
     has auto: bool = False,
         page_budget: int = 0,
-        full: bool = False,
-        reports: list[dict[str, any]] = [];
+        full: bool = False;
 
     can refresh with Root entry;
 }

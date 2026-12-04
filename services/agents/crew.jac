@@ -26,8 +26,7 @@ walker:prot SaveAgent {
         duties: list[str] = [],
         prompt: str = "",
         rules: str = "",
-        model: str = "",
-        reports: list[dict[str, any]] = [];
+        model: str = "";
 
     can start with Root entry;
 
@@ -40,20 +39,18 @@ walker:prot SaveAgent {
 
 walker:prot SetAgentEnabled {
     has agent_id: str = "",
-        enabled: bool = False,
-        reports: list[dict[str, any]] = [];
+        enabled: bool = False;
 
     can start with Root entry;
 
     can flip with Agent entry;
 }
 
-def clean_canvas(raw: dict[str, any]) -> dict[str, any];
+def clean_canvas(raw: Canvas) -> Canvas;
 
 walker:prot SaveAgentCanvas {
     has agent_id: str = "",
-        canvas: dict[str, any] = {},
-        reports: list[dict[str, any]] = [];
+        canvas: Canvas = Canvas();
 
     can start with Root entry;
 
@@ -61,8 +58,7 @@ walker:prot SaveAgentCanvas {
 }
 
 walker:prot DeleteAgent {
-    has agent_id: str = "",
-        reports: list[dict[str, any]] = [];
+    has agent_id: str = "";
 
     can start with Root entry;
 

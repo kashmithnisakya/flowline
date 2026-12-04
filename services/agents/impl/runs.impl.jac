@@ -30,27 +30,6 @@ impl pr_of(t: Task) -> list[any] {
     return [];
 }
 
-impl note_queued(root_jid: str, stamp: str) {
-    try {
-        db = shared_store();
-        if db is None {
-            return;
-        }
-        db.rows(
-            "INSERT INTO jac_docs (collection, id, doc) "
-                + "VALUES (:c, :i, CAST(:d AS jsonb)) "
-                + "ON CONFLICT (collection, id) DO UPDATE SET doc = EXCLUDED.doc",
-            {
-                "c": AI_QUEUE,
-                "i": root_jid,
-                "d": json.dumps({"root_jid": root_jid, "queued_at": stamp}),
-            },
-        );
-    } except Exception as e {
-        log.warning("ai queue: could not note " + root_jid + ": " + str(e));
-    }
-}
-
 impl queue_responsibilities(
     holder: Root, t: Task, step: WorkflowStep, stamp: str, fresh_commit: bool = False
 ) -> str {

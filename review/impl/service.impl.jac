@@ -1,9 +1,5 @@
-impl review_ping -> dict[str, any] {
-    return {
-        "ok": True,
-        "service": "pr_review",
-        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    };
+impl review_ping -> ReviewPing {
+    return ReviewPing(ok=True, at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()));
 }
 
 impl failed(answer: dict[str, any], head_sha: str = "") -> ReviewOutcome {

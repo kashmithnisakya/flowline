@@ -35,7 +35,8 @@ impl RoadmapSnapshot.start with Root entry {
     ensure_tallies(here);
     p = resolve(self.project_id) if self.project_id else None;
     if isinstance(p, Project) and owned(here, p) {
-        visit [p];
+        chosen: Project = p;
+        visit [chosen];
     } else {
         report self.plan(here, [], "", {});
     }

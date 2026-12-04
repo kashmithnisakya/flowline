@@ -1,15 +1,7 @@
 import os;
 import re;
-import threading;
 import concurrent.futures;
-import litellm;
-import from jaclang.byllm.lib { Model, register_agent_callback }
-import from jaclang.byllm.exceptions {
-    AuthenticationError,
-    ModelNotFoundError,
-    ConfigurationError,
-    OutputConversionError,
-}
+import from stdjac { ByUsage, CodecError }
 
 obj Finding {
     has path: str,
@@ -27,6 +19,11 @@ obj FileReview {
 obj ReviewResult {
     has summary: str,
         findings: list[Finding];
+}
+
+obj FileOutcome {
+    has review: FileReview,
+        used: ByUsage;
 }
 
 sem review_file = "Review one changed file of a pull request. Report only real problems:\n"
@@ -59,9 +56,7 @@ sem summarise_review = "Merge the findings from every file into one pull request
 
 sem summarise_review.skipped = "Files left out of the review, with the reason.";
 
-glob CALL_TIMEOUT: float = 90.0,
-     FILE_WORKERS: int = 4,
-     _slots: dict[int, dict[str, any]] = {},
+glob FILE_WORKERS: int = 4,
      SKIP_NAMES: list[str] = [
          "package-lock.json",
          "yarn.lock",
@@ -75,33 +70,20 @@ glob CALL_TIMEOUT: float = 90.0,
      ],
      SKIP_PARTS: list[str] = ["/vendor/", "/node_modules/", "/dist/", "/build/", "/generated/"],
      SKIP_ENDS: list[str] = [".lock", ".min.js", ".min.css", ".map", "_pb2.py", ".pb.go", ".snap"];
-def slot -> dict[str, any];
-
-def reviewer -> any;
-
-def review_file(intent: str, guidance: str, path: str, patch: str) -> FileReview by reviewer();
+def review_file(
+    intent: str, guidance: str, path: str, patch: str, creds: Creds, used: ByUsage
+) -> FileReview by KeyedModel(creds=creds, used=used);
 
 def summarise_review(
-    intent: str, findings: list[Finding], skipped: list[str]
-) -> ReviewResult by reviewer();
-def note_usage(record: dict[str, any]);
-
-glob _hooked: list[bool] = [];
-def hook_usage;
+    intent: str, findings: list[Finding], skipped: list[str], creds: Creds, used: ByUsage
+) -> ReviewResult by KeyedModel(creds=creds, used=used);
 def added_lines(patch: str) -> list[int];
 def skip_reason(f: dict[str, any]) -> str;
 def collect_files(token: str, repo: str, pr_number: int) -> dict[str, any];
 def trim(files: list[dict[str, any]]) -> dict[str, any];
 def fake_file(path: str, patch: str) -> FileReview;
 
-def review_one(
-    f: dict[str, any],
-    intent: str,
-    guidance: str,
-    model: str,
-    bucket: dict[str, any],
-    creds: dict[str, str],
-) -> FileReview;
+def review_one(f: dict[str, any], intent: str, guidance: str, creds: Creds) -> FileOutcome;
 
 def severity_rank(f: Finding) -> int;
 def model_failure(e: Exception) -> dict[str, any];

@@ -32,27 +32,20 @@ impl drop_dead_binding(installation_id: int, root_jid: str, why: str) {
 
 impl sync_workspace(root_jid: str, installation_id: int) {
     where = "github sync: installation " + str(installation_id);
-    try {
-        ctx = Jac.create_j_context(user_root=root_jid);
-    } except MissingAnchorError {
+    holder = workspace_root(root_jid);
+    if holder is None {
         drop_dead_binding(installation_id, root_jid, "its workspace no longer exists");
         return;
-    } except Exception as e {
-        log.warning(where + " raised " + type(e).__name__ + ": " + str(e));
-        return;
     }
-    token = Jac.push_request_context(ctx);
     try {
-        holder: any = ctx.get_root();
         c = connection_of(holder);
         if not isinstance(c, GithubConnection) or c.installation_id != installation_id {
             drop_dead_binding(installation_id, root_jid, "the workspace no longer holds it");
             return;
         }
         was = c.last_sync_at;
-        pass_walker: any = SyncGithub(auto=True);
-        w: any = Jac.spawn(pass_walker, holder);
-        Jac.commit();
+        w = holder spawn SyncGithub(auto=True);
+        commit();
         summary: dict[str, any] = w.reports[0] if w.reports else {};
         on_cooldown = str(summary.get("last_sync_at") or "") == was;
         if not summary.get("ok") {
@@ -86,13 +79,19 @@ impl sync_workspace(root_jid: str, installation_id: int) {
         }
     } except Exception as e {
         log.warning(where + " raised " + type(e).__name__ + ": " + str(e));
-    } finally {
-        ctx.close();
-        Jac.reset_request_context(token);
     }
 }
 
 impl sync_connected_workspaces {
+    now = time.monotonic();
+    if last_pass > 0.0 and now - last_pass < float(SYNC_INTERVAL_SECONDS) {
+        return;
+    }
+    last_pass = now;
+    sync_due_workspaces();
+}
+
+impl sync_due_workspaces {
     owner = lease_owner();
     due = due_installations(SYNC_MAX_WORKSPACES);
     for row in due {

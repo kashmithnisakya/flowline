@@ -58,8 +58,8 @@ impl read_ai(holder: Root) -> AiSettings {
         }
     }
     rows: list[ResponsibilityView] = [];
-    for box in [holder --> [?:Roles]] {
-        for r in [box --> [?:Role]] {
+    for roles in [holder --> [?:Roles]] {
+        for r in [roles --> [?:Role]] {
             for x in [r --> [?:Responsibility]] {
                 rows.append(responsibility_view(x, jid(r)));
             }
@@ -92,9 +92,11 @@ impl SaveResponsibility.start with Root entry {
     }
     target = resolve(self.responsibility_id or self.role_id);
     if self.responsibility_id and isinstance(target, Responsibility) and owned(here, target) {
-        visit [target];
+        chosen: Responsibility = target;
+        visit [chosen];
     } elif not self.responsibility_id and isinstance(target, Role) and owned(here, target) {
-        visit [target];
+        role: Role = target;
+        visit [role];
     } else {
         report refusal("not_found", "Unknown role or responsibility.");
     }
@@ -134,7 +136,8 @@ impl SaveResponsibility.apply(holder: Root, r: Responsibility) {
 impl DeleteResponsibility.start with Root entry {
     target = resolve(self.responsibility_id);
     if isinstance(target, Responsibility) and owned(here, target) {
-        visit [target];
+        chosen: Responsibility = target;
+        visit [chosen];
     } else {
         report refusal("not_found", "Unknown responsibility.");
     }
@@ -178,9 +181,11 @@ impl ListAgentRuns.start with Root entry {
 
 impl ListAgentRuns.gather with AgentRuns entry {
     (_, size, start, stop) = page_bounds(self.page, self.page_size, RUNS_PAGE, RUNS_PAGE_MAX);
-    found: list[AgentRun] = attention_runs(here)[start:stop + 1]
-        if self.attention
-        else [here --> [?:AgentRun, -queued_at]][start:stop + 1];
+    found: list[AgentRun] = attention_runs(here) if self.attention else [here --> [?:AgentRun]];
+    if not self.attention {
+        found.sort(key=lambda (r: AgentRun) { r.queued_at }, reverse=True);
+    }
+    found = found[start:stop + 1];
     names: dict[str, str] = {};
     for p in projects_of(root) {
         names[jid(p)] = p.name;
@@ -208,7 +213,8 @@ impl ListAgentRuns.gather with AgentRuns entry {
 impl find_run.locate with Root entry {
     target = resolve(self.run_id);
     if isinstance(target, AgentRun) and owned(here, target) {
-        visit [target];
+        chosen: AgentRun = target;
+        visit [chosen];
     } else {
         report refusal("not_found", "Unknown run.");
     }
@@ -264,9 +270,9 @@ impl CancelRun.cancel with AgentRun entry {
 impl CheckReviewService.check with Root entry {
     started = time.monotonic();
     try {
-        answer = await review_ping();
-        report {"ok": bool(answer["ok"]), "ms": int((time.monotonic() - started) * 1000)};
-    } except BridgeError as e {
+        answer = review_ping();
+        report {"ok": answer.ok, "ms": int((time.monotonic() - started) * 1000)};
+    } except RemoteError as e {
         log.warning("review service unavailable: " + str(e));
         report refusal("unavailable", "The review service is not answering.");
     }

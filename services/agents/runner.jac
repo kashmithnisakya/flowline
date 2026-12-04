@@ -1,12 +1,9 @@
 import os;
 import time;
-import asyncio;
+import concurrent.futures;
 import logging;
 import datetime;
-import from jaclang { JacRuntime as Jac }
-import from jaclang.runtime.exceptions { MissingAnchorError }
-import from jaclang.server.shared_store { shared_store }
-import from jaclang.server.bridge { BridgeError }
+import from stdjac { commit, RemoteError }
 def knob(name: str, fallback: int, floor: int) -> int;
 
 glob INTERVAL_SECONDS: int = knob("FLOWLINE_AI_INTERVAL_SECONDS", 30, 5),
@@ -15,14 +12,12 @@ glob INTERVAL_SECONDS: int = knob("FLOWLINE_AI_INTERVAL_SECONDS", 30, 5),
      BACKOFF_STEPS: list[int] = [1, 4, 20],
      RUNS_PER_TICK: int = 2,
      WORKSPACES_PER_TICK: int = 20,
+     TICK_SECONDS: float = 5.0,
+     last_tick: float = 0.0,
      log: logging.Logger = logging.getLogger("flowline.agents");
 
 def stamp_after(seconds: int) -> str;
 
-def queued_workspaces(limit: int) -> list[str];
-
-def drop_queued(root_jid: str);
-def in_workspace(root_jid: str, body: Callable) -> any;
 def due_runs(holder: Root, now: str) -> list[AgentRun];
 
 def finish(holder: Root, run: AgentRun, status: str, why: str, stamp: str);
@@ -32,13 +27,13 @@ def agent_brief(a: Agent) -> str;
 def run_mode(r: any) -> str;
 def claim(holder: Root) -> dict[str, any];
 
-async def ask(job: dict[str, any]) -> dict[str, any];
+def ask(job: dict[str, any]) -> dict[str, any];
 
-async def ask_all(jobs: list[dict[str, any]]) -> list[dict[str, any]];
+def ask_all(jobs: list[dict[str, any]]) -> list[dict[str, any]];
 def send_back(holder: Root, run: AgentRun, t: Task, stamp: str);
 def apply(holder: Root, results: list[dict[str, any]]);
 
 def run_workspace(root_jid: str);
 
-@schedule(trigger=ScheduleTrigger.STATIC, interval=INTERVAL_SECONDS)
+@schedule(interval=5.0)
 def run_ai_reviews;

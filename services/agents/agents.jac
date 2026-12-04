@@ -1,6 +1,6 @@
+import from stdjac { RemoteError }
 import time;
 import logging;
-import from jaclang.server.bridge { BridgeError }
 
 glob MODEL_NAME_MAX: int = 100,
      ATTENTION_DAYS: int = 14,
@@ -14,7 +14,6 @@ def catalogue_entry(key: str) -> dict[str, any];
 def settings_problem(key: str, mode: str, instructions: str, model: str) -> dict[str, any];
 def kept_steps(holder: Root, ids: list[str]) -> list[str];
 
-@effects(reads=["AgentRuns", "Role", "Responsibility"], writes=[])
 def read_ai(holder: Root) -> AiSettings;
 
 walker:prot ListResponsibilities {
@@ -24,8 +23,7 @@ walker:prot ListResponsibilities {
 }
 
 walker:prot SetAiEnabled {
-    has enabled: bool = False,
-        reports: list[dict[str, any]] = [];
+    has enabled: bool = False;
 
     can start with Root entry;
 
@@ -40,8 +38,7 @@ walker:prot SaveResponsibility {
         on_steps: list[str] = [],
         instructions: str = "",
         mode: str = "comment",
-        model: str = "",
-        reports: list[dict[str, any]] = [];
+        model: str = "";
 
     can start with Root entry;
 
@@ -53,8 +50,7 @@ walker:prot SaveResponsibility {
 }
 
 walker:prot DeleteResponsibility {
-    has responsibility_id: str = "",
-        reports: list[dict[str, any]] = [];
+    has responsibility_id: str = "";
 
     can start with Root entry;
 
@@ -84,8 +80,7 @@ walker:prot ListAgentRuns {
 }
 
 walker find_run {
-    has run_id: str = "",
-        reports: list[dict[str, any]] = [];
+    has run_id: str = "";
 
     can locate with Root entry;
 }
@@ -101,7 +96,5 @@ walker:prot CancelRun(find_run) {
 }
 
 walker:prot CheckReviewService {
-    has reports: list[dict[str, any]] = [];
-
-    async can check with Root entry;
+    can check with Root entry;
 }

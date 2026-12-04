@@ -1,5 +1,3 @@
-import from jaclang.lib.jaclib { QPred }
-
 def status_for_step(holder: Root, step_id: str) -> str;
 def handoff_target(holder: Root, task: Task, step: WorkflowStep) -> list[Member];
 def landing_tail(
@@ -156,7 +154,7 @@ walker:prot ListTaskTitles {
 
 glob CHECKLIST_MAX: int = 50,
      CHECKLIST_TEXT_MAX: int = 200;
-def checklist_rows(t: Task) -> list[dict[str, any]];
+def checklist_rows(t: Task) -> list[CheckItem];
 
 walker:prot AddChecklistItem(find_task) {
     has text: str = "",

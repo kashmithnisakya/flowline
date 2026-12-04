@@ -30,7 +30,7 @@ impl valid_full_name(full_name: str) -> bool {
     return True;
 }
 
-impl is_container(owner: any) -> bool {
+impl is_container(owner: Node) -> bool {
     return (
         isinstance(owner, Projects)
         or isinstance(owner, Project)
@@ -47,10 +47,10 @@ impl is_container(owner: any) -> bool {
     );
 }
 
-impl owned(holder: any, target: any) -> bool {
-    frontier: list[any] = [target];
+impl owned(holder: Node, target: Node) -> bool {
+    frontier: list[Node] = [target];
     for hop in range(3) {
-        higher: list[any] = [];
+        higher: list[Node] = [];
         for node_ in frontier {
             for owner in [node_ <--] {
                 if jid(owner) == jid(holder) {
@@ -178,7 +178,7 @@ impl Task.view_with(
         gh_synced_at=self.gh_synced_at,
         gh_assignees=self.gh_assignees,
         pr_review_state=self.pr_review_state,
-        checklist=self.checklist,
+        checklist=list(self.checklist),
     );
 }
 
@@ -190,10 +190,10 @@ impl note_lead(notes: str) -> str {
     return text.split("\n")[0].strip()[:NOTE_LEAD_MAX];
 }
 
-impl checklist_counts(items: list[dict[str, any]]) -> list[int] {
+impl checklist_counts(items: list[CheckItem]) -> list[int] {
     done = 0;
     for item in items {
-        if isinstance(item, dict) and item.get("done") {
+        if item.done {
             done = done + 1;
         }
     }
@@ -235,7 +235,7 @@ impl agent_view(a: Agent) -> AgentView {
         model=a.model,
         enabled=a.enabled,
         runs=agent_reviews(a),
-        canvas=dict(a.canvas),
+        canvas=a.canvas,
         updated_at=a.updated_at,
     );
 }
@@ -484,7 +484,9 @@ impl days_between(holder: Root, since: str, until: str) -> list[LogDay] {
 }
 
 impl day_entries(day: LogDay, start: int, stop: int) -> list[LogEntry] {
-    return [day --> [?:LogEntry, -sort_key]][start:stop];
+    found = [day --> [?:LogEntry]];
+    found.sort(key=lambda (e: LogEntry) { e.sort_key }, reverse=True);
+    return found[start:stop];
 }
 
 impl day_task_entries(day: LogDay, tid: str) -> list[LogEntry] {
@@ -873,7 +875,7 @@ impl earliest_synced(holder: Root, full_name: str) -> list[Task] {
     for box in [holder --> [?:Projects]] {
         out.extend(
             [box --> [?:Project] --> [?:Task, gh_repo == full_name, gh_issue_number
-                > 0, gh_synced_at != "", gh_synced_at]][:1],
+                > 0, gh_synced_at != ""]],
         );
     }
     out.sort(key=lambda (t: Task) { t.gh_synced_at });
@@ -883,7 +885,7 @@ impl earliest_synced(holder: Root, full_name: str) -> list[Task] {
 impl step_column_peak(holder: Root, step: str) -> list[Task] {
     out: list[Task] = [];
     for box in [holder --> [?:Projects]] {
-        out.extend([box --> [?:Project] --> [?:Task, step_id == step, -sort_order]][:2]);
+        out.extend([box --> [?:Project] --> [?:Task, step_id == step]]);
     }
     out.sort(key=lambda (t: Task) { -t.sort_order });
     return out[:2];
@@ -892,9 +894,7 @@ impl step_column_peak(holder: Root, step: str) -> list[Task] {
 impl step_column_below(holder: Root, step: str, bound: float) -> list[Task] {
     out: list[Task] = [];
     for box in [holder --> [?:Projects]] {
-        out.extend(
-            [box --> [?:Project] --> [?:Task, step_id == step, sort_order < bound, -sort_order]][:2]
-        );
+        out.extend([box --> [?:Project] --> [?:Task, step_id == step, sort_order < bound]]);
     }
     out.sort(key=lambda (t: Task) { -t.sort_order });
     return out[:2];
@@ -903,9 +903,7 @@ impl step_column_below(holder: Root, step: str, bound: float) -> list[Task] {
 impl step_column_above(holder: Root, step: str, bound: float) -> list[Task] {
     out: list[Task] = [];
     for box in [holder --> [?:Projects]] {
-        out.extend(
-            [box --> [?:Project] --> [?:Task, step_id == step, sort_order > bound, sort_order]][:2]
-        );
+        out.extend([box --> [?:Project] --> [?:Task, step_id == step, sort_order > bound]]);
     }
     out.sort(key=lambda (t: Task) { t.sort_order });
     return out[:2];
@@ -918,9 +916,7 @@ impl step_column(holder: Root, step: str) -> list[Task] {
 impl status_column_peak(holder: Root, col: str) -> list[Task] {
     out: list[Task] = [];
     for box in [holder --> [?:Projects]] {
-        out.extend(
-            [box --> [?:Project] --> [?:Task, status == col, step_id == "", -sort_order]][:2]
-        );
+        out.extend([box --> [?:Project] --> [?:Task, status == col, step_id == ""]]);
     }
     out.sort(key=lambda (t: Task) { -t.sort_order });
     return out[:2];
@@ -930,8 +926,7 @@ impl status_column_below(holder: Root, col: str, bound: float) -> list[Task] {
     out: list[Task] = [];
     for box in [holder --> [?:Projects]] {
         out.extend(
-            [box --> [?:Project] --> [?:Task, status == col, step_id == "", sort_order
-                < bound, -sort_order]][:2],
+            [box --> [?:Project] --> [?:Task, status == col, step_id == "", sort_order < bound]]
         );
     }
     out.sort(key=lambda (t: Task) { -t.sort_order });
@@ -942,8 +937,7 @@ impl status_column_above(holder: Root, col: str, bound: float) -> list[Task] {
     out: list[Task] = [];
     for box in [holder --> [?:Projects]] {
         out.extend(
-            [box --> [?:Project] --> [?:Task, status == col, step_id == "", sort_order
-                > bound, sort_order]][:2],
+            [box --> [?:Project] --> [?:Task, status == col, step_id == "", sort_order > bound]]
         );
     }
     out.sort(key=lambda (t: Task) { t.sort_order });
@@ -961,7 +955,7 @@ impl status_column(holder: Root, col: str) -> list[Task] {
 impl status_peak(holder: Root, col: str) -> float {
     peak = 0.0;
     for box in [holder --> [?:Projects]] {
-        for t in [box --> [?:Project] --> [?:Task, status == col, -sort_order]][:1] {
+        for t in [box --> [?:Project] --> [?:Task, status == col]] {
             if t.sort_order > peak {
                 peak = t.sort_order;
             }
@@ -1110,7 +1104,7 @@ impl forget_category(holder: Root, said: str, except_id: str) {
         return;
     }
     others = 0;
-    for t in [boxes[0] --> [?:Project] --> [?:Task, category == said, created_at]][:2] {
+    for t in [boxes[0] --> [?:Project] --> [?:Task, category == said]] {
         if jid(t) != except_id {
             others = others + 1;
         }

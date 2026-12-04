@@ -17,10 +17,16 @@ obj ReviewOutcome {
         retryable: bool = False;
 }
 
-def:prot review_ping -> dict[str, any];
+obj ReviewPing {
+    has ok: bool,
+        service: str = "pr_review",
+        at: str = "";
+}
+
+def review_ping -> ReviewPing;
 
 def failed(answer: dict[str, any], head_sha: str = "") -> ReviewOutcome;
-def:prot review_pr(
+def review_pr(
     token: str,
     repo: str,
     pr_number: int,

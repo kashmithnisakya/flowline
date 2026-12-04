@@ -51,7 +51,8 @@ impl ListMembers.gather with Members entry {
 impl find_member.locate with Root entry {
     target = resolve(self.member_id);
     if isinstance(target, Member) and owned(here, target) {
-        visit [target];
+        chosen: Member = target;
+        visit [chosen];
     }
 }
 
@@ -62,7 +63,8 @@ impl SaveMember.start with Root entry {
     if self.member_id {
         target = resolve(self.member_id);
         if isinstance(target, Member) and owned(here, target) {
-            visit [target];
+            chosen: Member = target;
+            visit [chosen];
         }
     } else {
         visit members_box(here);
@@ -232,14 +234,15 @@ impl AddRepo.add with Root entry {
     if not fn or not valid_full_name(fn) {
         disengage;
     }
-    proj = resolve(self.project_id);
-    if not isinstance(proj, Project) or not owned(here, proj) or not proj.active {
+    found = resolve(self.project_id);
+    if not isinstance(found, Project) or not owned(here, found) or not found.active {
         disengage;
     }
+    proj: Project = found;
     existing = [here --> [?:Repo, full_name == fn]];
-    target = existing[0] if existing else None;
-    if not target {
-        target = here ++> Repo(full_name=fn);
+    target: Repo = existing[0] if existing else Repo(full_name=fn);
+    if not existing {
+        here ++> target;
         on_attached(here, target);
     }
     if not [edge proj ->:HasRepo:-> target] {

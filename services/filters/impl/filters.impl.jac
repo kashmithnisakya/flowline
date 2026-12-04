@@ -58,7 +58,8 @@ impl SaveFilterSet.start with Root entry {
     if self.set_id {
         target = resolve(self.set_id);
         if isinstance(target, FilterSet) and owned(here, target) {
-            visit [target];
+            chosen: FilterSet = target;
+            visit [chosen];
         } else {
             report refusal("not_found", "Unknown filter set.");
         }
@@ -107,7 +108,8 @@ impl SaveFilterSet.update with FilterSet entry {
 impl DeleteFilterSet.start with Root entry {
     target = resolve(self.set_id);
     if isinstance(target, FilterSet) and owned(here, target) {
-        visit [target];
+        chosen: FilterSet = target;
+        visit [chosen];
     } else {
         report refusal("not_found", "Unknown filter set.");
     }
