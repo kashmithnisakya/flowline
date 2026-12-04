@@ -97,11 +97,11 @@ impl claim(holder: Root) -> dict[str, any] {
     left = has_open(holder);
     jobs: list[dict[str, any]] = [];
     moved: list[AgentRun] = [];
-    token = "";
+    installation = 0;
     conns = [holder --> [?:GithubConnection]];
     c = conns[0] if conns else None;
     if isinstance(c, GithubConnection) and c.installation_id and c.status != "invalid" {
-        token = installation_token(c.installation_id);
+        installation = c.installation_id;
     }
     for run in due_runs(holder, now) {
         if len(jobs) >= RUNS_PER_TICK {
@@ -139,7 +139,7 @@ impl claim(holder: Root) -> dict[str, any] {
             finish(holder, run, "skipped", "The responsibility is off or gone.", now);
             continue;
         }
-        if not token {
+        if not installation {
             finish(holder, run, "failed", "GitHub is not connected.", now);
             continue;
         }
@@ -155,7 +155,7 @@ impl claim(holder: Root) -> dict[str, any] {
         jobs.append({
             "run_id": jid(run),
             "attempt": run.attempts,
-            "token": token,
+            "installation": installation,
             "repo": run.pr_repo,
             "pr_number": run.pr_number,
             "intent": t.title + "\n\n" + note_lead(t.notes),
@@ -173,9 +173,13 @@ impl claim(holder: Root) -> dict[str, any] {
 
 impl ask(job: dict[str, any]) -> dict[str, any] {
     started = time.monotonic();
+    token = installation_token(int(job["installation"]));
+    if not token {
+        return {"job": job, "error": "GitHub is not connected.", "retryable": False, "ms": 0};
+    }
     try {
         out = review_pr(
-            token=job["token"],
+            token=token,
             repo=job["repo"],
             pr_number=job["pr_number"],
             intent=job["intent"],
@@ -206,12 +210,11 @@ impl ask(job: dict[str, any]) -> dict[str, any] {
     }
 }
 
-impl ask_all(jobs: list[dict[str, any]]) -> list[dict[str, any]] {
-    if len(jobs) == 1 {
-        return [ask(jobs[0])];
-    }
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as pool {
-        return list(pool.map(ask, jobs));
+impl answer(root_jid: str, job: dict[str, any]) {
+    res = ask(job);
+    res["root_jid"] = root_jid;
+    with answers {
+        answered.append(res);
     }
 }
 
@@ -346,11 +349,56 @@ impl apply(holder: Root, results: list[dict[str, any]]) {
     settle_tasks(holder, moved, now);
 }
 
-impl run_workspace(root_jid: str) {
+impl settle_answers {
+    taken: list[dict[str, any]] = [];
+    with answers {
+        taken = list(answered);
+        answered.clear();
+    }
+    if not taken {
+        return;
+    }
+    by_root: dict[str, list[dict[str, any]]] = {};
+    for res in taken {
+        key = str(res["root_jid"]);
+        if key not in by_root {
+            by_root[key] = [];
+        }
+        by_root[key].append(res);
+    }
+    owner = lease_owner();
+    for root_jid in by_root {
+        results = by_root[root_jid];
+        try {
+            holder = workspace_root(root_jid);
+            if holder is not None {
+                apply(holder, results);
+                commit();
+            }
+        } except StoreConflict as e {
+            log.info("ai runner: " + root_jid + " answers wait a tick: " + str(e));
+            with answers {
+                answered.extend(results);
+            }
+            continue;
+        } except Exception as e {
+            log.warning("ai runner: " + root_jid + " raised " + type(e).__name__ + ": " + str(e));
+        }
+        left = asked.get(root_jid, 0) - len(results);
+        if left > 0 {
+            asked[root_jid] = left;
+        } else {
+            asked.pop(root_jid, None);
+            release_lease("ai:" + root_jid, owner);
+        }
+    }
+}
+
+impl start_workspace(root_jid: str) -> bool {
     holder = workspace_root(root_jid);
     if holder is None {
         drop_queued(root_jid);
-        return;
+        return False;
     }
     claimed = claim(holder);
     commit();
@@ -359,14 +407,44 @@ impl run_workspace(root_jid: str) {
         if not claimed["left"] {
             drop_queued(root_jid);
         }
-        return;
+        return False;
     }
-    results = ask_all(jobs);
-    apply(holder, results);
-    commit();
+    asked[root_jid] = len(jobs);
+    for job in jobs {
+        threading.Thread(
+            target=answer, args=(root_jid, job), name="ai-review", daemon=True
+        ).start();
+    }
+    return True;
+}
+
+impl claim_due {
+    owner = lease_owner();
+    for root_jid in queued_workspaces(WORKSPACES_PER_TICK) {
+        if root_jid in asked {
+            continue;
+        }
+        if sum(asked.values()) >= REVIEWS_AT_ONCE {
+            break;
+        }
+        if not acquire_lease("ai:" + root_jid, LEASE_SECONDS, owner) {
+            continue;
+        }
+        held = False;
+        try {
+            held = start_workspace(root_jid);
+        } except Exception as e {
+            log.warning("ai runner: " + root_jid + " raised " + type(e).__name__ + ": " + str(e));
+        } finally {
+            if not held {
+                release_lease("ai:" + root_jid, owner);
+            }
+        }
+    }
 }
 
 impl run_ai_reviews {
+    settle_answers();
     now = time.monotonic();
     if last_tick > 0.0 and now - last_tick < float(INTERVAL_SECONDS) {
         return;
@@ -376,17 +454,5 @@ impl run_ai_reviews {
         log.info("ai runner: paused by FLOWLINE_AGENTS_PAUSED, queued runs wait");
         return;
     }
-    owner = lease_owner();
-    for root_jid in queued_workspaces(WORKSPACES_PER_TICK) {
-        if not acquire_lease("ai:" + root_jid, LEASE_SECONDS, owner) {
-            continue;
-        }
-        try {
-            run_workspace(root_jid);
-        } except Exception as e {
-            log.warning("ai runner: " + root_jid + " raised " + type(e).__name__ + ": " + str(e));
-        } finally {
-            release_lease("ai:" + root_jid, owner);
-        }
-    }
+    claim_due();
 }

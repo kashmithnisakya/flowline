@@ -87,8 +87,12 @@ impl sync_connected_workspaces {
     if last_pass > 0.0 and now - last_pass < float(SYNC_INTERVAL_SECONDS) {
         return;
     }
+    if syncing is not None and syncing.is_alive() {
+        return;
+    }
     last_pass = now;
-    sync_due_workspaces();
+    syncing = threading.Thread(target=sync_due_workspaces, name="github-sync", daemon=True);
+    syncing.start();
 }
 
 impl sync_due_workspaces {

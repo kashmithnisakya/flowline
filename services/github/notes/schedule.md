@@ -56,3 +56,10 @@ nothing until the chosen interval has passed since its last pass.
 
 A scheduled function runs for no caller, so `root` is no one's there: the
 workspace's root is looked up by its id and the pass is spawned on it.
+
+## syncing
+
+A scheduled function runs on the thread that listens, and a pass waits on
+GitHub, so the tick only starts the pass, on a thread of its own, and no
+request waits for it. A tick that finds the last pass still running starts
+none.

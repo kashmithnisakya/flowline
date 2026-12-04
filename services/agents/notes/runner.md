@@ -1,11 +1,13 @@
 # runner
 
-The AI runner: a scheduled function, like the GitHub sync. Each tick it takes
-the workspaces the `ai_queue` index names, and for each one, under a lease,
-claims due runs in the workspace's own context, awaits the review service
-for them outside any transaction, then writes the results back. A result
-lands only on the attempt that asked for it, so a run reclaimed after its
-lease lapsed never takes a stale answer.
+The AI runner: a scheduled function, like the GitHub sync. A scheduled
+function runs on the thread that listens, so a tick only touches the graph:
+it writes the answers that have come back onto their runs, then takes the
+workspaces the `ai_queue` index names and, for each one under a lease, claims
+due runs. The review itself (GitHub and the model) is asked for on a thread
+per run, and its answer waits in `answered` for the next tick. A result lands
+only on the attempt that asked for it, so a run reclaimed after its lease
+lapsed never takes a stale answer.
 
 ## knob
 
@@ -64,10 +66,42 @@ Write each answer onto its run, if the run is still on that attempt.
 
 One line per settled attempt, and never the PR's content.
 
-## run_workspace
+## REVIEWS_AT_ONCE
 
-Nothing queued or running any more: the index row can go. A run queued
-since will note the workspace again.
+The reviews this instance has out at once. A workspace is claimed only while
+there is room, so a claimed run is asked for at once and its lease is not
+spent waiting for a thread.
+
+## asked
+
+The workspaces with reviews out, and how many answers each still owes. The
+workspace's lease is held until the last one is applied.
+
+## ask
+
+The installation's token is minted here, on the review's thread, and never
+on the tick.
+
+## answer
+
+One review, on a thread of its own: no graph is read or written here.
+
+## settle_answers
+
+Write the answers that have come back, a workspace at a time. Answers whose
+write another instance got ahead of are kept for the next tick: `apply`
+takes each only once.
+
+## start_workspace
+
+Claim a workspace's due runs and start their reviews. Nothing queued or
+running any more: the index row can go. A run queued since will note the
+workspace again.
+
+## claim_due
+
+A workspace whose reviews are still out is left alone until they are
+applied.
 
 ## run_ai_reviews
 

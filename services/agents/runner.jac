@@ -1,9 +1,9 @@
 import os;
 import time;
-import concurrent.futures;
+import threading;
 import logging;
 import datetime;
-import from stdjac { commit, RemoteError }
+import from stdjac { commit, RemoteError, StoreConflict }
 def knob(name: str, fallback: int, floor: int) -> int;
 
 glob INTERVAL_SECONDS: int = knob("FLOWLINE_AI_INTERVAL_SECONDS", 30, 5),
@@ -12,8 +12,12 @@ glob INTERVAL_SECONDS: int = knob("FLOWLINE_AI_INTERVAL_SECONDS", 30, 5),
      BACKOFF_STEPS: list[int] = [1, 4, 20],
      RUNS_PER_TICK: int = 2,
      WORKSPACES_PER_TICK: int = 20,
+     REVIEWS_AT_ONCE: int = 4,
      TICK_SECONDS: float = 5.0,
      last_tick: float = 0.0,
+     asked: dict[str, int] = {},
+     answered: list[dict[str, any]] = [],
+     answers: threading.Lock = threading.Lock(),
      log: logging.Logger = logging.getLogger("flowline.agents");
 
 def stamp_after(seconds: int) -> str;
@@ -29,11 +33,13 @@ def claim(holder: Root) -> dict[str, any];
 
 def ask(job: dict[str, any]) -> dict[str, any];
 
-def ask_all(jobs: list[dict[str, any]]) -> list[dict[str, any]];
+def answer(root_jid: str, job: dict[str, any]);
 def send_back(holder: Root, run: AgentRun, t: Task, stamp: str);
 def apply(holder: Root, results: list[dict[str, any]]);
 
-def run_workspace(root_jid: str);
+def settle_answers;
+def start_workspace(root_jid: str) -> bool;
+def claim_due;
 
 @schedule(interval=5.0)
 def run_ai_reviews;
