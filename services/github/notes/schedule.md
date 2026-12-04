@@ -1,0 +1,46 @@
+# schedule
+
+The scheduled GitHub sync. Every SYNC_INTERVAL_SECONDS one worker (the
+runtime's own sched: lease picks it across workers and pods) walks the
+gh_installations index and runs one SyncGithub(auto=True) pass in each bound
+workspace's own root, so no page load waits on GitHub. A per-workspace lease
+keeps two passes apart and yields to a manual sync. A tick takes at most
+FLOWLINE_SYNC_MAX_WORKSPACES of them, oldest pass first, so a long pass
+delays the rest by a tick instead of blocking them.
+
+## interval_seconds
+
+Read once at load. The gates shorten it to observe a pass; a deployment
+keeps the default. Never under ten seconds.
+
+## max_workspaces
+
+How many workspaces one tick takes. The rest come up on the next ticks,
+oldest pass first. Zero or less means every bound workspace, one tick.
+
+## drop_dead_binding
+
+A binding outlives its workspace only when the root is gone or no longer
+holds that installation (the connect race #187 fixed, a store reset). The
+tick drops such a row instead of visiting it forever; an invalid
+connection keeps its row, so an unsuspend delivery can still reach it.
+
+## sync_workspace
+
+One pass in the workspace's own root: inside the walker `here` and `root`
+are that root, so owned() and every helper work unchanged. Reports come
+back on the walker; a failure is logged and the tick moves on.
+
+A pass on cooldown reports the previous stamp back; a pass that
+ran stamps a new one, even with nothing to poll.
+
+## sync_connected_workspaces
+
+A workspace bound inside the last interval is still being set up
+on the GitHub page; its first pass is the next tick.
+
+The holder's own pass covers it, so stamp and move on rather
+than offering it again at the head of the next tick.
+
+Stamped even when the pass failed: a workspace that fails every
+time must not hold the head of the queue.
