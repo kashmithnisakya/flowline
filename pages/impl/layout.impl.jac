@@ -23,6 +23,9 @@ impl layout -> JsxLayout {
         try {
             data: any = await fetchMe();
             if not jacIsLoggedIn() {
+                if window.location.pathname not in PUBLIC_PATHS {
+                    navigate("/login");
+                }
                 return;
             }
             profile: any = data["profile"] if data["profile"] else {};
@@ -109,6 +112,9 @@ impl layout -> JsxLayout {
     openPalette = lambda { paletteOpen = True; };
     toggleAsk = lambda { askOpen = not askOpen; };
 
+    if path not in PUBLIC_PATHS and not jacIsLoggedIn() {
+        return <Navigate to="/login" replace={True} />;
+    }
     if not chrome {
         return <div className="min-h-screen bg-background text-foreground">
             <Outlet />

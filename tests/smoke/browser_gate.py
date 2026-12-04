@@ -111,6 +111,11 @@ def run(page, tag: str) -> list[str]:
     password = f"Pw-{tag}-Xy7!"
     title = f"UI task {tag}"
 
+    step("signed out: an app page goes to sign-in")
+    page.goto(f"{BASE}/board")
+    page.wait_for_url("**/login")
+    expect(page.get_by_placeholder("you@company.com")).to_be_visible()
+
     step("sign up")
     page.goto(f"{BASE}/login?mode=signup")
     expect(page.get_by_role("heading", name="Start your first flow line.")).to_be_visible()
