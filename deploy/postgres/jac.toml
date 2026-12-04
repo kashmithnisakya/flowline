@@ -1,0 +1,20 @@
+[project]
+name = "flowline-postgres"
+kind = "place"
+
+[packages]
+pgstore = { git = "https://github.com/MusabMahmoodh/neojac-postgres", rev = "v0.2.1" }
+
+[provides]
+store = "pgstore"
+auth = "accounts"
+transport = "http"
+llm = "anthropic"
+jobs = "process_jobs"
+schedule = "loop_schedule"
+limits = "memory_limits"
+files = "local_files"
+mail = "smtp"
+
+[store.pgstore]
+schema = "flowline"
