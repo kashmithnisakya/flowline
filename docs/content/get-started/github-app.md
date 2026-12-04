@@ -7,8 +7,8 @@ issues import as tasks, and a card can open or close an issue.
 
 !!! info "The GitHub App is not GitHub sign-in"
 
-    Signing in with GitHub only proves who someone is, and the runtime discards
-    that OAuth token. Reading issues and pull requests needs a credential of
+    Signing in with GitHub only proves who someone is, and that OAuth token is
+    discarded. Reading issues and pull requests needs a credential of
     its own, which is what the App provides. flowline stores an
     **installation id, never a token**: each request mints a one-hour
     installation token in memory and drops it.
@@ -20,18 +20,21 @@ Open <https://github.com/settings/apps/new> (or your organization's
 
 | Field | Value |
 | --- | --- |
-| Callback URL | `<HOST>/github` |
-| Setup URL | `<HOST>/github`, with **Redirect on update** ticked |
+| Callback URL | `<ORIGIN>/github` |
+| Setup URL | `<ORIGIN>/github`, with **Redirect on update** ticked |
 | Request user authorization (OAuth) during installation | **On** |
-| Webhook | **Active**, URL `<HOST>/webhook/GithubEvent`, secret from `openssl rand -hex 32` |
+| Webhook | **Active**, URL `<ORIGIN>/webhook/GithubEvent`, secret from `openssl rand -hex 32` |
 | Webhook content type | `application/json` |
 | Subscribe to events | Issues, Pull request, Pull request review, Sub-issues |
 | Repository permissions | Issues: read and write, Pull requests: read and write, Metadata: read |
 
+`<ORIGIN>` is the address people reach the app at, with its scheme, such as
+`https://flowline.example.com`.
+
 Installation events (`installation`, `installation_repositories`) are sent to
 every App without subscribing. `/github` renders the Workspace page on its
 GitHub section, which finishes the install round trip; an App registered with
-`<HOST>/workspace?tab=github` URLs works the same way.
+`<ORIGIN>/workspace?tab=github` URLs works the same way.
 
 !!! note "Pull requests: read and write"
 
@@ -52,8 +55,9 @@ GitHub section, which finishes the install round trip; an App registered with
     this box on. With it off, connecting fails with `exchange_failed`.
 
     **JSON deliveries.** GitHub's default content type,
-    `application/x-www-form-urlencoded`, is refused with `415` before any app
-    code runs. The failure shows up in the App's delivery log.
+    `application/x-www-form-urlencoded`, sends a body that is not JSON, and
+    the receiver answers it `400` (`not_json`). The failure shows up in the
+    App's delivery log.
 
 ## 2. Generate a private key and set the variables
 
@@ -79,7 +83,7 @@ GITHUB_APP_WEBHOOK_SECRET=...            # the same secret the webhook uses
 | --- | --- |
 | Any of the first five | The GitHub page says GitHub is not set up on this server and disables **Connect GitHub** instead of failing. `GithubStatus` names the missing variables in `missing_config`. |
 | `GITHUB_APP_SLUG` specifically | The receiver cannot recognise the App's own echoes (see [GitHub sync](../concepts/github-sync.md#writing-back-to-github)). |
-| `GITHUB_APP_WEBHOOK_SECRET` | The server refuses to boot. |
+| `GITHUB_APP_WEBHOOK_SECRET` | The receiver answers every delivery `401`: there is nothing to check a signature against. |
 
 ## 3. Connect a workspace
 
@@ -112,7 +116,7 @@ GitHub cannot reach `localhost`. Point the App's webhook at a
 
 ```bash
 npx smee-client --url https://smee.io/<your-channel> \
-  --target http://localhost:8000/webhook/GithubEvent
+  --target http://127.0.0.1:8000/webhook/GithubEvent
 ```
 
 While iterating, the App's **Advanced** tab lists every delivery with its
@@ -130,8 +134,8 @@ delivery on its own.
 | `not_yours` | The GitHub account that authorized cannot see that installation. |
 | Delivery response `unknown_installation` | No workspace has completed a connection for that installation id. |
 | Delivery response `echo` | The App's own write (closing or reopening an issue) coming back. Dropped on purpose. |
-| Delivery status `401` | The signature did not match: the App's webhook secret and `GITHUB_APP_WEBHOOK_SECRET` differ. |
-| Delivery status `415` | The webhook content type is not `application/json`. |
+| Delivery status `401` | The signature did not match: the App's webhook secret and `GITHUB_APP_WEBHOOK_SECRET` differ, or the variable is empty where the server runs. |
+| Delivery status `400` | The webhook content type is not `application/json`, so the body is not JSON. |
 | A reconnect banner | A GitHub call returned `401` or `404` and the connection was marked invalid. Reconnect from the GitHub page. |
 
 For the full pipeline (receiver, queue, drain and reconcile poll) read

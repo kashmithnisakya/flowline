@@ -2,7 +2,7 @@
 
 An LLM assistant that reads the whole workspace and never writes
 to it. Each call builds the deterministic [snapshot](insights.md#digest)
-and passes it to one byLLM function. Source:
+and passes it to one function the model answers (`by llm()`). Source:
 `services/assistant/assistant.jac`.
 { .fl-lede }
 
@@ -11,19 +11,24 @@ and passes it to one byLLM function. Source:
 - **One snapshot, no tools.** Every call gets the [`Snapshot`](types.md#snapshot)
   for its date range (default: today) and nothing else. There is no tool use
   and no browsing.
-- **The system prompt** in `jac.toml` tells the model to answer only from the
-  snapshot, never invent tasks, people, projects or dates, say plainly when the
-  snapshot lacks the answer, and write about members in the third person.
-- **Low temperature** (`0.2`) with up to three output retries for structured
-  results.
-- **Model**: `${LLM_MODEL:-gpt-4o-mini}`, with the provider key in the
-  environment (`OPENAI_API_KEY` for the default).
+- **The system prompt** is `ASSISTANT_RULES` in
+  `services/assistant/assistant.jac`, passed to every call as
+  `system_prompt`. It tells the model to answer only from the snapshot, never
+  invent tasks, people, projects or dates, say plainly when the snapshot
+  lacks the answer, and write about members in the third person.
+- **Up to three output retries** (`ANSWER_RETRIES`) for a reply that does not
+  fit the declared result.
+- **Model**: `jac.toml` names the `openai` model plugin and `gpt-4o-mini`
+  (`[llm]` and `[llm.openai]`). The key is `OPENAI_API_KEY` in the server's
+  environment; `JAC_LLM_MODEL` names another model and `JAC_LLM_ADDRESS`
+  another OpenAI-compatible address
+  ([Configuration](../get-started/configuration.md#features)).
 
 !!! note "Failures report nothing"
 
     When the LLM call fails, the walker logs the cause on the
     `flowline.assistant` logger with a hint (check `OPENAI_API_KEY`,
-    `LLM_MODEL` and the account's credit) and reports nothing. Ask shows
+    `JAC_LLM_MODEL` and the account's credit) and reports nothing. Ask shows
     "The assistant is not available right now. Try again in a moment."
 
 ::: walker AskOrPropose
@@ -40,12 +45,12 @@ with `text`, or `change` with `proposal`. A blank `message` reports nothing.
 `question` reports nothing and makes no LLM call.
 
 ```bash
-curl -X POST $BASE/walker/AskAssistant -H "Authorization: Bearer $TOKEN" \
+curl -X POST $API/services.assistant.assistant/AskAssistant -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"question": "What is blocked and why?", "from_date": "2026-09-08"}'
+  -d '{"fields": {"question": "What is blocked and why?", "from_date": "2026-09-08"}}'
 ```
 
-```json title="data.reports"
+```json title="reports"
 ["Two tasks are blocked. Priya Raman's \"Write the migration plan\" waits on the schema review, and ..."]
 ```
 

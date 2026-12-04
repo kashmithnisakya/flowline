@@ -4,6 +4,23 @@ What a production deployment needs set, and the `jac.toml` rules that each
 cost a broken deploy to learn.
 { .fl-lede }
 
+!!! warning "This page describes the jaclang deployment"
+
+    flowline now builds with neojac, and this page has not been carried over.
+    The variables below are the earlier deployment's (several, such as `HOST`,
+    `JAC_BRIDGE_TOKEN` and `JAC_SERVE_WORKERS`, are read by nothing in a
+    neojac build), and the `jac.toml` tables it explains (`[serve]`,
+    `[scale]`, `[placement]`) no longer exist. The variables a neojac build
+    reads are on [Configuration](../get-started/configuration.md).
+
+    What is verified for neojac: the app is one program, built with
+    `neojac build flowline --place deploy/postgres`, configured by environment
+    variables ([Configuration](../get-started/configuration.md)) and run
+    beside Postgres 17
+    ([Run on Postgres](../get-started/run-locally.md#run-on-postgres)). neojac
+    has a hosting command of its own, `neojac launch`; it has not been tried
+    with flowline.
+
 ## Environment
 
 Set these on the jachammer project (`jachammer env add KEY=VALUE`) or in your

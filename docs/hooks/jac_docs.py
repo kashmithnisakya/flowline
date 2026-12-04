@@ -3,7 +3,11 @@
 mkdocstrings reads Python, so this hook reads the `.jac` sources itself. It
 expands `:::` directives into reference blocks, registers a Pygments lexer for
 ```jac fences, publishes the brand assets from the repo, and (in strict
-builds) fails when a walker routed from main.jac is documented nowhere.
+builds) fails when a walker the server answers is documented nowhere.
+
+The sources keep no comments: what a declaration or a field is for is in its
+module's notes (`notes/<module>.md`, a `## Name` or `## Name.field` section),
+and the reference takes its descriptions from there.
 
 Directives, one per line, outside code fences:
 
@@ -159,7 +163,7 @@ TOKEN_RE = re.compile(
 
 OPEN = {"{": "}", "(": ")", "[": "]"}
 DECL_KINDS = {"walker", "node", "edge", "obj"}
-ACCESS = {"pub", "protect", "priv"}
+ACCESS = {"pub", "prot", "priv"}
 
 
 @dataclass
@@ -436,7 +440,7 @@ def parse_file(path: Path) -> list[Decl]:
         pending, decorators = [], []
         i += 1
     by_name = {d.name: d for d in decls if d.kind in DECL_KINDS}
-    for target, text in sems:
+    for target, text in sems + notes_of(path):
         owner, _, member = target.partition(".")
         d = by_name.get(owner)
         if d is None:
@@ -449,15 +453,39 @@ def parse_file(path: Path) -> list[Decl]:
     return decls
 
 
-def routed_walkers() -> dict[str, str]:
-    """Walker name -> module, for every name main.jac imports from services."""
-    src = (ROOT / "main.jac").read_text(encoding="utf-8")
-    out: dict[str, str] = {}
-    for m in re.finditer(r"import\s+from\s+(services[\w.]*)\s*\{([^}]*)\}", src):
-        for name in m.group(2).split(","):
-            if name.strip():
-                out[name.strip()] = m.group(1)
+def notes_of(path: Path) -> list[tuple[str, str]]:
+    """(target, text) for each `## Name` or `## Name.field` section of the
+    module's notes. The first paragraph of a section is its description."""
+    notes = path.parent / "notes" / (path.stem + ".md")
+    if path.name.endswith(".impl.jac") or not notes.is_file():
+        return []
+    out: list[tuple[str, str]] = []
+    for section in re.split(r"^## ", notes.read_text(encoding="utf-8"), flags=re.M)[1:]:
+        target, _, body = section.partition("\n")
+        first = body.strip().split("\n\n")[0]
+        if target.strip() and first:
+            out.append((target.strip(), " ".join(first.split())))
     return out
+
+
+WALKER_DECL = re.compile(r"^walker:(pub|prot)\s+(\w+)", re.M)
+
+
+def routed_walkers() -> dict[str, str]:
+    """Walker name -> module, for every walker the server answers: the ones
+    tagged `:pub` or `:prot` under services/."""
+    out: dict[str, str] = {}
+    for path in sorted((ROOT / "services").rglob("*.jac")):
+        if path.name.endswith((".impl.jac", ".test.jac")):
+            continue
+        module = ".".join(path.relative_to(ROOT).with_suffix("").parts)
+        for m in WALKER_DECL.finditer(path.read_text(encoding="utf-8")):
+            out[m.group(2)] = module
+            WALKER_ACCESS[m.group(2)] = m.group(1)
+    return out
+
+
+WALKER_ACCESS: dict[str, str] = {}
 
 
 # ------------------------------------------------------------------ registry
@@ -480,8 +508,6 @@ class Registry:
                 self.by_file[rel] = decls
                 for d in decls:
                     self.decls.setdefault((d.kind, d.name), d)
-        # main.jac also imports the scheduled sync function, which has no
-        # route; only the walkers need a page.
         self.routed = {n: m for n, m in self.routed.items() if ("walker", n) in self.decls}
 
     def get(self, kind: str, name: str) -> Decl:
@@ -544,11 +570,10 @@ def type_html(type_src: str, page, files: Files) -> str:
 
 def endpoint_of(d: Decl) -> tuple[str, str, str]:
     """(verb, path, auth) for a walker."""
-    if any("APIProtocol.WEBHOOK" in dec for dec in d.decorators):
-        scheme = re.search(r'scheme\s*=\s*"(\w+)"', " ".join(d.decorators))
-        auth = "GitHub signature" if scheme and scheme.group(1) == "github" else "API key + HMAC"
-        return "POST", f"/webhook/{d.name}", auth
-    return "POST", f"/walker/{d.name}", "Bearer JWT"
+    assert REGISTRY is not None
+    module = REGISTRY.routed.get(d.name) or ".".join(Path(d.file).with_suffix("").parts)
+    auth = "none" if WALKER_ACCESS.get(d.name) == "pub" else "Bearer token"
+    return "POST", f"/__jac/spawn/api/{module}/{d.name}", auth
 
 
 def render_fields(fields: list[Field], page, files: Files, label: str) -> list[str]:
@@ -747,7 +772,7 @@ def on_config(config):
     global REGISTRY, CONFIG
     REGISTRY = Registry()
     CONFIG = config
-    pin = tomllib.loads((ROOT / "jac.toml").read_text(encoding="utf-8"))["project"]["jac-version"]
+    pin = tomllib.loads((ROOT / "jac.toml").read_text(encoding="utf-8"))["project"]["neojac"]
     config.extra["jac_version"] = pin.lstrip("=<>~! ")
     return config
 
@@ -785,7 +810,7 @@ def on_post_build(config) -> None:
     missing = [n for n in REGISTRY.routed if n not in REGISTRY.documented]
     if missing:
         log.warning(
-            "jac_docs: walkers routed from main.jac but documented on no page: %s "
+            "jac_docs: walkers the server answers but documented on no page: %s "
             "(add a '::: walker <Name>' directive to the matching API page)",
             ", ".join(missing),
         )

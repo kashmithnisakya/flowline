@@ -1,56 +1,65 @@
 # Working in this Jac project
 
-This is a [Jac](https://www.jaseci.org/) project. Jac's syntax has evolved and
-is easily confused with Python or JSX -- before writing or editing `.jac`
-files, consult the reference guides bundled with the compiler.
+This is a [Jac](https://www.jaseci.org/) project built with
+[neojac](https://github.com/jaseci-labs/neojac). Jac's syntax is easily
+confused with Python or JSX, and neojac is a clean break from jaclang (the
+`jac` CLI): code and commands from jaclang's documentation do not apply.
+Before writing or editing `.jac` files, consult the manual that ships with
+the compiler.
 
-## Reference guides
+## The manual
 
-The `jac` CLI ships curated reference guides ("Agent Skills") -- the
-authoritative spec for writing correct, idiomatic Jac:
+- `neojac docs` -- list every page; `neojac docs <page>` prints one
+  (`neojac docs start/primer` is the language in one page)
+- `neojac docs <word>` -- what defines a keyword, an operator, a diagnostic
+  code (`E1307`), a module or a `jac.toml` key
+- `neojac docs search <text>` -- the pages that mention a text
+- `neojac skills` -- playbooks for common tasks; start with
+  `neojac skills writing-jac` and, for the pages, `pages-and-components`
 
-- `jac guide` -- list every available guide
-- `jac guide <name>` -- print a guide (e.g. `jac guide jac-types`)
-- `jac guide --search <keyword>` -- find guides by topic
-- `jac guide --json` -- machine-readable output for tooling
+## The rules a neojac project keeps
 
-Start with `jac guide jac-core-cheatsheet` and `jac guide jac-types`.
+- A source file holds declarations only: every body is in
+  `impl/<module>.impl.jac` beside it, and every explanation in
+  `notes/<module>.md` (`## <name>` per declaration). No comments and no
+  docstrings in `.jac` files.
+- Imports between this project's own modules are wires in `archwire.jac`
+  (`provider ++> consumer { names }`), never `import` statements.
+- Never set `human_mode = true` or `kind = "fixtures"` in `jac.toml`.
 
 ## Validate your work
 
-- `jac check <file>` -- type-check and lint. Compiler diagnostics link to the
-  relevant guide; follow the `-> run 'jac guide ...'` hints.
-- `jac run <file>` -- execute a Jac script.
-- `jac run main.jac` -- serve a web-app or service in dev mode (hot-reload
-  for client files; restart for server changes); `jac run --no-dev main.jac`
-  serves it the way production does. `jac start` and `jac dev` are gone.
-- `jac browse <action>` -- QA a running app in a headless browser:
-  `jac browse open localhost:8000`, then `snapshot` (accessibility tree with
-  `@e1`-style refs), `click @e5`, `fill '#email' user@example.com`, `screenshot`, `close`.
+- `neojac check flowline` -- check the whole app (the server space and the
+  site). A diagnostic's code is looked up with `neojac docs <code>`.
+- `neojac fmt --fix .` -- format and apply the fixes; CI runs
+  `neojac fmt --check .`.
+- `neojac build flowline` -- build the program and bundle the pages into
+  `dist/`; this is what reports a page that fails to bundle.
+- `dist/flowline-*/flowline` -- serve it (`JAC_FLOWLINE_LISTEN` is the
+  address, default `127.0.0.1:8000`).
+- `tests/smoke/` -- the gates CI runs against the served program; see
+  "Verification" in `CLAUDE.md`.
+- `neojac browse <action>` -- QA a running app in a browser:
+  `neojac browse open http://127.0.0.1:8000`, then `snapshot` (accessibility
+  tree with `@e1`-style refs), `click @e5`, `fill @e3 user@example.com`,
+  `errors --clear`, `screenshot`, `close`.
 
-## Don't work around jac/jaseci bugs: fix them upstream
+## Don't work around neojac bugs: report them upstream
 
-A core goal of Flowline is to exercise and improve **jac/jaseci** itself.
-Working around a jac bug hides the defect and defeats that goal.
+A core goal of Flowline is to exercise and improve Jac itself. Working
+around a compiler or runtime bug hides the defect and defeats that goal.
 
 When a reasonable Jac idiom (especially an Object-Spatial Programming
 construct) fails, errors, or behaves unexpectedly:
 
-1. First verify it is actually a jac/jaseci defect, not a misuse (check the
-   docs, examples and tests in the jaseci source).
-2. If it is the language or runtime, **pause the affected work and create a
-   proper upstream fix**: isolate a minimal repro, fix the root cause on a
-   feature branch based on upstream `jac` main, add regression coverage, and
-   run the relevant checks.
-3. Push the fix and open a PR against `jaseci-labs/jac` main. This workflow is
-   authorized without asking for separate permission for each defect. Report
-   the issue, validation results, and PR link.
-4. **Resume the original Flowline work using the locally fixed
-   compiler/runtime** while the PR awaits review. Do not wait for the upstream
-   merge unless it is technically necessary. Keep track of the local compiler
-   patches required for validation.
-5. Do **not** rewrite app code to avoid the construct. If an upstream fix or
-   PR cannot be completed, explain the concrete blocker and continue any
-   independent work that remains possible.
-
-_Generated by `jac create`._
+1. First verify it is actually a neojac defect, not a misuse (check
+   `neojac docs`, and `neojac skills resolving-diagnostics`).
+2. If it is the language or runtime, isolate a minimal repro: the smallest
+   project that shows it, the command, what was expected and what happened.
+3. Report the defect with that repro and say what it blocks. Ask before
+   opening an issue or a pull request on `jaseci-labs/neojac` or on a plugin's
+   repository.
+4. Do **not** rewrite app code to avoid the construct, and do not restore
+   jaclang's meaning with a shim: where neojac means something else, port to
+   what it means. If the affected work cannot go on, explain the concrete
+   blocker and continue any independent work that remains possible.

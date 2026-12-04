@@ -26,3 +26,15 @@ docs/site/
 .venv-docs/
 __pycache__/
 plan-archive/
+# neojac build output
+dist/
+eco/jac/
+deploy/postgres/eco/
+# gate runs
+.gate-data/
+serve.pid
+browser_gate_failure.png
+# written by neojac install from jac.toml
+/eco/web/package.json
+/eco/web/package-lock.json
+/eco/web/node_modules/

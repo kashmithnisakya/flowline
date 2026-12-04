@@ -1,73 +1,123 @@
 # Jac gotchas
 
-Traps that already cost real debugging time in this codebase. Most type-check
-clean and only fail at runtime, in the browser, or on the deployed build.
+Traps that already cost real debugging time in this codebase on neojac. Most
+pass `neojac check` and only show at run time or in the browser. Read
+`neojac docs start/primer` before writing `.jac`: the syntax looks like Python
+and JSX but is neither.
 { .fl-lede }
 
-## Compiles to JavaScript differently than it reads
+## Spaces and wires
 
-??? bug "A computed key does not survive a dict-literal spread"
+`archwire.jac` at the root says which program every module is part of and
+which names each module takes from another. There are no placement pins and
+no import list to keep in step.
 
-    `{**form, key: v}` compiles to JS `{...form, key: v}`, a **literal** `"key"`
-    property, so bound inputs freeze.
+| Space | Host | Modules |
+| --- | --- | --- |
+| `api` | native (the server program) | `models`, `services.*`, `review.*` |
+| `site` | browser (the pages) | `main` (its entry), `pages.*`, `components.*`, `lib.*` |
+
+`app flowline { run api; serve site; }` joins them: one program runs the API
+and serves the pages.
+
+- **A source file never imports another module of the project.** Each such
+  import is a wire in `archwire.jac`'s `graph import` block, written
+  `provider ++> consumer { names }`:
 
     ```jac
-    updated = {**form};
-    updated[key] = v;
-    form = updated;
+    lib.run ++> components.agents.AgentTable { launch }
+    models ++> components.agents.AgentRow { AgentView, StepView }
     ```
 
-??? bug "`xs and xs[0].field` is not a safe guard"
+    Imports of the standard library, `stdjac` and npm or PyPI packages stay
+    in the source.
+- **A module is in a space by its path.** A new file under `services/` is
+  the server's and one under `pages/`, `components/` or `lib/` is the
+  browser's, with no line to add. A new top-level folder is in no space until
+  a pattern names it.
+- **`constants` is in no space.** Each side that wires it in compiles it for
+  itself, which is how the server and the pages share one vocabulary.
+- **A walker wired to a page is a request.** `root spawn W(...)` in the
+  browser calls the server; the types the walker reports are wired the same
+  way, so a page builds and reads the server's own `obj` types.
+- **A `glob` does not cross.** A value of a server module cannot be wired to
+  a page (`E5090`): put it in `constants`.
+- **A module under a space's pattern is checked there though nothing imports
+  it.** A file that is no part of the program belongs under `[project]
+  exclude` in `jac.toml`, as `brand/` and `docs/` are.
 
-    A bare `and` compiles to `&&`, and an empty array is truthy in JS, so the
-    guard passes and the index throws at render time. Guard with
-    `len(xs) > 0`. (A plain `xs[0] if xs else ...` ternary does get the
-    truthiness helper.)
+## Sources, annexes and notes
 
-??? bug "`max()` and `min()` over a list are `NaN`"
+- **A source carries no comment and no docstring.** A comment in a module
+  stops the build as a type error does. What it would say goes in `notes/<module>.md` beside the
+  module, under a `## Name` heading (`## Name.field` for a member);
+  `neojac fmt --fix .` moves a comment there for you (`[fmt] notes = true`).
+  These docs read their descriptions from the same notes.
+- **Every body is in the module's impl annex**, `impl/<module>.impl.jac`.
+  The module holds declarations only, so it reads as an interface.
+  `neojac fmt --fix .` moves an inline body out.
+- **An `impl` of an ability restates its event**:
 
-    They compile to `Math.max(array)`. A guard like `max(xs) > 0` then silently
-    fails. Compute peaks with an explicit loop in client code.
+    ```jac
+    impl ListMembers.gather with Members entry {
+        report read_members(here);
+    }
+    ```
 
-??? bug "`len()` on a dict is always false-y"
+- **Keep every lint rule.** Do not add `human_mode` or `kind = "fixtures"`
+  to `jac.toml` to quiet one.
+- **Never move an archetype between modules.** Kept data is typed by the
+  module that declares it, and a program stops at start on data that no
+  longer fits ([Architecture](../concepts/index.md#server)).
 
-    It compiles to `.length`, which is `undefined` on a plain object, so
-    `len(d) > 0` is never true (and type-checks). Track emptiness with a
-    separate `bool`. `len()` on a list is fine.
+## Client state and async
 
-??? bug "A name first assigned inside an `if` is block-scoped"
+??? danger "State read after a write in the same handler is the value last shown"
 
-    In the compiled JS it is a `ReferenceError` after the branch. Initialise it
-    before the branch.
+    A `has` field read after it is assigned, in the same handler, in a
+    function the handler calls or after an `await`, is still the value of the
+    last render. Pass what was just chosen as an argument or keep it in a
+    local. Use a `Ref` for a value another handler needs in the same tick
+    (`pickedRef` on the board and the flow line page). Build a new list in a
+    local and assign it once.
 
-??? bug "Client-side `None` checks"
+??? danger "Calling an `async def` only makes a coroutine"
 
-    `is None` misses `undefined`. Use `params["id"]`, never `.get()`. Rebind
-    state rather than mutating it.
+    Nothing runs until it is awaited, and a browser space has no tasks to
+    give one to. `lib/run.jac` is how the client starts work:
 
-## JSX and components
+    | Helper | Use |
+    | --- | --- |
+    | `launch(save())` | Run one without waiting for it |
+    | `together([a(), b()])` | Run several at once; the awaited result is their results in order, each a `Kept` (read `.value`) |
+    | `shared(load())` | One load that several callers await; each reads `.value` |
 
-??? bug "A `#` comment among JSX children renders as text"
+??? danger "A handler prop called as a statement drops an async handler"
 
-    Inside the JSX tree a comment becomes a text node and ships to the page.
-    Keep notes in the docstring or above the `return`.
+    A handler prop may be a plain function or an `async def`. Called as a
+    statement, an async one's coroutine is dropped silently and nothing
+    happens. A component calls a handler as `launch(onSave())`, or hands it
+    on as a value lambda (`lambda { onPick(id) }`, with no `;`).
+
+??? bug "A coroutine is awaited once"
+
+    A second `await` of the same coroutine fails. Keep one load for several
+    callers in `shared(...)` and let each await that.
+
+??? bug "A dict through a promise comes back a JavaScript object"
+
+    A dict that settles through a JavaScript promise is a plain object on the
+    other side, not a Jac dict. `Kept` (`lib/run.jac`) holds a result so it
+    comes back as it was: `together` and `shared` give `Kept`s for this
+    reason.
+
+??? bug "A missing dict key raises in the browser"
+
+    `d["k"]` on a dict without `k` raises. Test with `"k" in d` first.
 
 ??? bug "Elements directly inside `{if ...}` slots need `key` props"
 
     Give each one an explicit `key`.
-
-??? bug "`{if}` inside a `{for}` body takes no braces"
-
-    Write `if x { <li/> }`, not `{if x {...}}`; the wrapped form is rejected
-    (`E2023`).
-
-??? bug "A method named `set<Field>` collides with the state setter"
-
-    `has zoom: float` generates a `setZoom` binding, so a `def setZoom` in the
-    same component breaks the Vite build with a 503 at request time
-    (`jac check` passes). Worse, an **imported function** named `set<Field>`
-    is silently shadowed, so calls update React state instead of doing their
-    job. Never declare a `has` whose setter name an import uses.
 
 ??? bug "A Radix `Select` shows its placeholder only for `\"\"`"
 
@@ -81,84 +131,51 @@ clean and only fail at runtime, in the browser, or on the deployed build.
     reaches a page-level listener. Ask the DOM instead:
     `[role=dialog][data-state=open]`.
 
-## Effects and mounting
+??? bug "Open a dialog from a menu item only once the menu has closed"
 
-??? danger "Nothing reachable from a `useEffect` body may `return None`"
+    The menu's exit animation delays its unmount, and the unmount pulls focus
+    out of a dialog opened in `onSelect`. Record the ask in `onSelect` and
+    open the dialog once the menu has closed
+    (`components/common/FilterSets.jac`).
 
-    React skips a cleanup that is `undefined`, but `None` compiles to `null`,
-    which it calls: the page dies with "w is not a function" on the effect's
-    **next** run. A one-statement effect lambda compiles to an
-    expression-bodied arrow that returns its callee's value, so a
-    `return None` anywhere in a function an effect calls becomes that effect's
-    cleanup. Give early exits a real no-op cleanup.
+??? note "Keep the exactly-once defences"
 
-??? danger "A page mounts once, but keep the double-mount defences"
+    A route change can remount a page. A one-shot URL parameter is read in
+    entry and consumed in the effect that acts on it, and a call that must
+    reach the server exactly once (the GitHub install completion) strips the
+    parameter and starts the call **before** the first `await`, keeps the
+    in-flight promise in module state, and awaits that same promise from
+    every mount. A flag or a `Ref` is per instance, so keep those patterns.
 
-    The layout reads `jacIsLoggedIn()` at render time, so the first render
-    is the real chrome. It used to read it in an effect, which painted a bare
-    page first and remounted every page inside the chrome, and the pages
-    still carry the defences that made that safe: a one-shot URL parameter
-    is read in entry and consumed in the effect that acts on it, and a call
-    that must reach the server exactly once (the GitHub install completion)
-    strips the parameter and starts the call **before** the first `await`,
-    keeps the in-flight promise in module state, and awaits that same
-    promise from every mount. A flag or a `Ref` is per instance, so keep
-    those patterns.
+## Styles
 
-??? note "The page is blank until the bundle runs"
+??? bug "Tailwind scans only the sources `styles/global.css` names"
 
-    The HTML shell is an empty `#root` plus the bundle; there is no boot
-    script (an inline `[[client.app_meta_data.scripts]]` placeholder
-    broke every jachammer deploy on 2026-09-17: the deploy runner rewrites
-    `jac.toml` while staging and cannot carry a multi-line string). Once
-    mounted, the app paints its whole frame at once. The header paints the
-    workspace name and account from the cache `lib/session.jac` keeps, and a
-    page renders its loaded frame with skeleton rows on the first data load
-    only, sized by per-browser caches of the last visit (session-scoped: the
-    keys live in `lib/session.jac` and `forgetSession` clears them), then
-    cross-fades to the content through `components/common/Reveal`, which
-    shows the frame again if `ready` drops with nothing on screen; a refetch
-    keeps the rows and shows `components/common/Busy` after 300ms.
+    The bundler's root is `eco/web`, so Tailwind finds no Jac source by
+    itself. The `@source` lines at the top of `styles/global.css` name
+    `components`, `pages`, `lib` and `main.jac`. A new top-level folder of
+    pages or components needs a line there, or its classes are dropped from
+    the bundle and the page renders unstyled.
 
-??? note "`has` state is a live cell on 0.37"
+## Server
 
-    `has x` compiles to a state cell read through `.val`, so a write is
-    visible to the next statement, inside helpers and after `await`. Handlers
-    written for 0.34 pass new values as arguments or keep them on a `Ref`;
-    that is still correct. Build a new list in a local and assign once.
+??? danger "A scheduled function runs on the thread that accepts requests"
 
-## Server and build
+    A `@schedule` tick (the GitHub sync, the AI runner) blocks every request
+    while it runs. A tick only claims work or writes, and hands anything that
+    waits (GitHub, a model) to a thread of its own.
 
-??? danger "`jac check` misses a missing import inside a walker"
+??? bug "The store has no query language"
 
-    A `glob` or edge name that was never imported still type-checks, then
-    raises `name '...' is not defined` at request time and 500s the walker.
-    Only calling the endpoint finds it. A name a release dropped from a
-    runtime module is the same (`open_docs_store` left
-    `jaclang.server.shared_store` in 0.37.21): only `jac run` reports it,
-    so boot the app after every pin bump.
+    A graph reference loads what it names and its filter runs in the program.
+    Keep the working set small with the readers in `models.jac`, read totals
+    from the tallies, and page in the program
+    ([Architecture](../concepts/index.md#lists-page-and-rows-go-out-once)).
 
-??? danger "Walker ability bodies must stay inline through 0.37.21"
+??? bug "A walker's fields come back in the response"
 
-    The endpoint effect pass does not follow an ability body into an
-    `.impl.jac` annex, so an annexed walker is classified as a read, the
-    client caches it, and saves stop invalidating (jaseci-labs/jac#9189).
-    Compare `endpointEffects` in the `/board` shell to verify.
-
-??? bug "No Python imports in modules the client imports types from"
-
-    A stray `import datetime` in `models.jac` dragged `@jac/wasm_host` into the
-    browser bundle. Server-only helpers live in `services/util.jac`.
-
-??? bug "Never name a module after an npm package it imports"
-
-    `components/ui/sonner.jac` importing `"sonner"` resolved to itself: an
-    infinite React mount loop. It lives in `toaster.jac`.
-
-??? bug "`.jac/cache` can serve a stale build after an `.impl.jac` edit"
-
-    If a fix does not appear under `/compiled/...`, delete `.jac/cache` and
-    `.jac/client/compiled`, then restart.
+    An accumulator field ships every row a second time. Build rows in a local
+    and report once.
 
 ??? danger "Write `status` through `Task.set_status`, never by assignment"
 
@@ -178,24 +195,30 @@ clean and only fail at runtime, in the browser, or on the deployed build.
     the sheet passes `taskId`, `checklist` and an `onChecklist` that swaps the
     reported view into its rows.
 
-??? note "`Root` is not a runtime name in `models.jac`"
+??? note "Never name a module after an npm package it imports"
 
-    Nothing there may `isinstance(x, Root)`. Inside a `Task` or `LogDay`
-    ability, `here` is the task or day and `root` is the caller's root.
+    The toaster lives in `components/ui/toaster.jac`, not `sonner.jac`,
+    because a module named for the package it imported once resolved to
+    itself.
 
-## Placement
+## Defences written for the earlier runtime
 
-Since Jac 0.35 placement is inferred and the `cl` and `sv` markers are syntax
-errors; `[placement.pins]` in `jac.toml` is the override.
+The client code still guards against these traps, which were met on the Jac
+runtime the app ran on before neojac. None has been checked again on neojac,
+so leave the guards in place and test before relying on either behaviour.
 
-- `models` and every `services.*` module carry a module-level `"server"` pin.
-  Without it, a page's plain import of a walker pulls the whole module into
-  the browser bundle and the build dies with "Client pathway failed to lower
-  this edge reference shape". **A new service module needs its own pin.**
-- The `lib.utils` helpers are pinned `"client"`, because an evidence-free
-  `def:pub` in a web app is otherwise a server endpoint.
-- `[placement] default = "server"` is load-bearing for deploys: at the
-  `"native"` default the client build compiles `constants.jac` to wasm and the
-  deployed board crashes. `jac run` never reproduces it, so verify with
-  `jac build --as client main.jac`.
-- `jac check <page> --placements` prints every verdict with its evidence.
+- A computed key in a dict-literal spread (`{**form, key: v}`): the code
+  copies first and assigns after (`updated = {**form}; updated[key] = v;`).
+- `xs and xs[0].field` as a guard on an empty list: the code tests
+  `len(xs) > 0`.
+- `max()` and `min()` over a list, and `len()` on a dict: the client computes
+  peaks in a loop and tracks emptiness in a `bool`.
+- A name first assigned inside an `if` and read after it: the code
+  initialises it before the branch.
+- A local in a nested `def` or an `impl` that reuses the name of a prop, a
+  `has` field or a render local: the code picks names nothing enclosing uses.
+- A method or an imported function named `set<Field>` beside a `has <field>`:
+  the code never names one so.
+- `is None` on a value that may be JavaScript's `undefined`.
+- A function reachable from an effect's body that returns `None`: an early
+  exit returns a no-op cleanup instead.

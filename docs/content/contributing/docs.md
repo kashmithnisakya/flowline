@@ -2,8 +2,8 @@
 
 This site is [MkDocs](https://www.mkdocs.org/) with the
 [Material](https://squidfunk.github.io/mkdocs-material/) theme. A small build
-hook reads the `.jac` sources so the reference cannot drift from the code, and
-GitHub Pages hosts the result.
+hook reads the `.jac` sources and their notes so the reference cannot drift
+from the code, and GitHub Pages hosts the result.
 { .fl-lede }
 
 ## Build locally
@@ -14,9 +14,9 @@ python3 -m venv .venv-docs
 .venv-docs/bin/mkdocs serve -f docs/mkdocs.yml     # http://127.0.0.1:8000
 ```
 
-Stop `jac run` first or pass `-a 127.0.0.1:8100`: both default to port 8000.
-`mkdocs serve` rebuilds when a page, the hook, or any Jac source the reference
-reads changes. Before pushing, build the way CI does:
+Stop the app first or pass `-a 127.0.0.1:8100`: both default to port 8000.
+`mkdocs serve` rebuilds when a page, the hook, or one of the sources
+`mkdocs.yml` watches changes. Before pushing, build the way CI does:
 
 ```bash
 .venv-docs/bin/mkdocs build -f docs/mkdocs.yml --strict
@@ -44,25 +44,29 @@ Jac. A directive on its own line expands into a reference block at build time:
 
 | Directive | Renders |
 | --- | --- |
-| `::: walker <Name> [h2-h6]` | Endpoint, auth, base walker, report type, source link, docstring, and a table of body fields (inherited ones marked) |
+| `::: walker <Name> [h2-h6]` | Endpoint, auth, base walker, report type, source link, description, and a table of body fields (inherited ones marked) |
 | `::: walkers <file.jac>` | Every walker in a file, in source order |
-| `::: node <Name>`, `::: obj <Name>` | The archetype's doc and fields |
+| `::: node <Name>`, `::: obj <Name>` | The archetype's description and fields |
 | `::: objs <file.jac>` | Every `obj` in a file |
 | `::: edges <file.jac>` | A table of the typed edges |
 | `::: glob <NAME>` | The glob's declared value as a `jac` code block |
-| `::: endpoints` | An index of every walker `main.jac` routes |
+| `::: endpoints` | An index of every walker the server answers |
 
-Field descriptions come from the comments above each field (or on its line),
-docstrings, and `sem` strings. Type names that are documented elsewhere on the
-site link to their page. Two placeholders, `jac_version` and `walker_count`
-wrapped in double curly braces, expand to the pin in `jac.toml` and the number
-of routed walkers.
+The sources carry no comments, so descriptions come from each module's notes
+annex, `notes/<module>.md` beside the module: the `## Name` section describes
+a walker, node or `obj`, and `## Name.field` one of its fields. `sem` strings
+are read too. Type names that are documented elsewhere on the site link to
+their page. A walker is listed when it is declared under `services/` with an
+access tag (`walker:prot` or `walker:pub`), which is also what makes the
+server answer it. Two placeholders, `jac_version` and `walker_count` wrapped
+in double curly braces, expand to the `neojac` value in `jac.toml` and the
+number of walkers the server answers.
 
-!!! tip "Improve the reference by improving the source"
+!!! tip "Improve the reference by improving the notes"
 
-    A walker's table is only as good as its comments. A one-line comment above
-    a field is the cheapest documentation in the repo: it helps the next reader
-    of the code and this site at once.
+    A walker's table is only as good as its notes. A line under
+    `## Name.field` is the cheapest documentation in the repo: it helps the
+    next reader of the code and this site at once.
 
 A directive inside an admonition or tab works; indent it with the block.
 
@@ -70,7 +74,7 @@ A directive inside an admonition or tab works; indent it with the block.
 
 The build runs with `--strict`, so every warning fails it:
 
-- **An undocumented walker.** When `main.jac` routes a walker that no page
+- **An undocumented walker.** When the server answers a walker that no page
   names with `::: walker`, the build warns and lists it.
 - **A renamed or removed declaration.** A directive naming something that no
   longer exists stops the build with the page and the directive.
@@ -95,8 +99,8 @@ highlight keywords, archetypes, abilities and the edge operators (`++>`,
 ## Publishing
 
 `.github/workflows/docs.yml` builds with `--strict` on pull requests that touch
-the docs, `models.jac`, `constants.jac`, `main.jac`, `services/` or `jac.toml`,
-and on pushes to `dev` it deploys to GitHub Pages at
+the docs, `models.jac`, `constants.jac`, `main.jac`, `services/` or `jac.toml`
+(the notes under `services/` included), and on pushes to `dev` it deploys to GitHub Pages at
 <https://kashmithnisakya.github.io/flowline/>.
 
 GitHub Pages must be set to deploy from **GitHub Actions** once, under

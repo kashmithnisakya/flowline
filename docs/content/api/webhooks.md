@@ -1,11 +1,15 @@
 # Webhooks
 
-GitHub posts App events to a webhook walker. It is verified by signature, runs
-as the runtime's system identity, and only queues; each workspace applies its
-own queue. Source: `services/github/events.jac`.
+GitHub posts App events to one route of the server's own. The receiver checks
+GitHub's signature itself, belongs to no workspace, and only queues; each
+workspace applies its own queue. Source: `services/github/events.jac`.
 { .fl-lede }
 
-::: walker GithubEvent
+## GithubEvent
+
+`POST /webhook/GithubEvent`, a function at a path of its own
+(`github_event`), not a walker. Its caller is GitHub, so it takes no bearer
+token: the signature is the check.
 
 ### The request
 
@@ -22,20 +26,18 @@ X-Hub-Signature-256: sha256=<HMAC-SHA256 of the raw body, keyed by the webhook s
 {"action": "closed", "installation": {"id": 12345678}, "repository": {...}, "issue": {...}, "sender": {...}}
 ```
 
-The runtime copies `X-GitHub-Event` into `event` and `X-GitHub-Delivery` into
-`delivery`, and the body's top-level keys into the matching fields. Keys the
-walker does not declare are dropped.
+The receiver reads `X-GitHub-Event` and `X-GitHub-Delivery` from the headers
+and the delivery from the body.
 
-### Runtime checks, before the walker runs
+### Checks, before anything is queued
 
 | Response | Cause |
 | --- | --- |
-| `401` | Missing or mismatched `X-Hub-Signature-256` |
-| `413` | Body larger than `[scale.webhook] max_body_bytes` (2 MiB here) |
-| `415` | Content type is not `application/json` |
-| `500` | The walker raised |
+| `413` | Body larger than 2 MiB (`outcome` is `too_large`) |
+| `401` | Missing or mismatched `X-Hub-Signature-256` (`bad_signature`) |
+| `400` | A signed body that is not JSON (`not_json`) |
 
-### The walker's answer
+### The answer
 
 The response body is what GitHub's delivery log shows:
 
@@ -51,7 +53,7 @@ The response body is what GitHub's delivery log shows:
 | `unsupported` | Not a handled event (`detail` is `event.action`) |
 | `queued` | Inserted into `gh_deliveries` |
 | `duplicate` | This delivery id is already queued (a redelivery) |
-| `unavailable` | The docs store failed; `ok` is `false` but the status is still `200`, so use **Redeliver** |
+| `unavailable` | The store could not keep it; `ok` is `false` but the status is still `200`, so use **Redeliver** |
 
 Handled event kinds: `issues`, `pull_request`, `pull_request_review`,
 `sub_issues`, `installation` and `installation_repositories`.
@@ -79,7 +81,7 @@ CI drives this endpoint against a GitHub stand-in
 ```bash
 body='{"action":"opened","installation":{"id":1},"repository":{"full_name":"acme/docs"},"issue":{"number":7,"title":"Try it","state":"open","updated_at":"2026-09-15T08:00:00Z"},"sender":{"login":"octocat"}}'
 sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$GITHUB_APP_WEBHOOK_SECRET" | sed 's/^.* //')
-curl -X POST http://localhost:8000/webhook/GithubEvent \
+curl -X POST http://127.0.0.1:8000/webhook/GithubEvent \
   -H "Content-Type: application/json" \
   -H "X-GitHub-Event: issues" \
   -H "X-GitHub-Delivery: local-$(date +%s)" \

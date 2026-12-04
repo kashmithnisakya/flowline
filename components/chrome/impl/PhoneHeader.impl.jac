@@ -1,0 +1,26 @@
+impl PhoneHeader(
+    title: str,
+    orgName: str,
+    account: str,
+    themeChoice: str,
+    onSearch: Callable[[], any],
+    onTheme: Callable[[str], any],
+    onSignOut: Callable[[], any],
+) -> JsxElement {
+    return <header
+        className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-background/95 pr-2 pl-4 backdrop-blur lg:hidden"
+    >
+        <Link to="/board" aria-label={(orgName or "flowline") + " home"}><Mark /></Link>
+        <span className="min-w-0 flex-1 truncate text-base font-semibold">{title}</span>
+        <button type="button" aria-label="Search or jump" className={BUTTON} onClick={onSearch}>
+            <PageIcon name="search" size={18} />
+        </button>
+        <AccountMenu
+            orgName={orgName}
+            account={account}
+            themeChoice={themeChoice}
+            onTheme={onTheme}
+            onSignOut={onSignOut}
+        />
+    </header>;
+}

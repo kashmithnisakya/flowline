@@ -1,8 +1,8 @@
-# Format, lint and type-check every tracked .jac file with the jac release
-# pinned in jac.toml. Formatter output differs between jac release lines
-# (0.34.x vs 0.36.x disagree on line breaking), so the pin is what makes the
-# fmt check reproducible: format locally with the same version this job
-# installs, not with whatever `jac` happens to be on PATH.
+# Check, format-check and build the app with the neojac release pinned below,
+# then boot the built program and drive it over HTTP and in a real browser:
+# once on the standard store (a SQLite file) and once on Postgres, through the
+# place in deploy/postgres. Format with the same release this job installs:
+# the formatter's output is the release's.
 name: CI
 
 on:
@@ -17,138 +17,94 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  NEOJAC_VERSION: "0.5.9"
+
 jobs:
-  jac:
-    name: jac fmt / lint / check
+  check:
+    name: neojac check / fmt
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - name: Read the jac version pinned in jac.toml
-        id: pin
+      - name: Install neojac ${{ env.NEOJAC_VERSION }}
         run: |
-          version="$(sed -nE 's/^jac-version *= *"(==)?([0-9][0-9.]*)".*/\2/p' jac.toml)"
-          if [ -z "$version" ]; then
-            echo "::error file=jac.toml::jac-version must be an exact pin, e.g. jac-version = \"==0.34.14\""
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Install jac ${{ steps.pin.outputs.version }}
-        env:
-          # The installer resolves the release through the GitHub API; the
-          # token keeps it off the unauthenticated per-IP rate limit shared by
-          # all runners.
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/jaseci-labs/jaseci/main/scripts/install.sh \
-            | bash -s -- --version "${{ steps.pin.outputs.version }}"
+          curl -fsSL https://github.com/jaseci-labs/neojac/releases/latest/download/install.sh \
+            | bash -s -- --version "$NEOJAC_VERSION"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: jac --version
-        run: jac --version
+      - name: neojac --version
+        run: neojac --version
 
-      # Since 0.37.23 `jac check` fails (E1138) on an import of a dependency
-      # jac.toml declares but the environment lacks, so install them first.
-      - name: jac install (python + npm dependencies)
-        run: jac install
+      # The PyPI packages jac.toml lists: the check resolves imports in them.
+      - name: neojac install
+        run: neojac install
 
-      # components/ui/ is jac-shadcn: `jac install --shadcn <name>` rewrites
-      # those files verbatim from the registry, so holding them to the
-      # formatter would go red on the next install. They still get linted and
-      # type-checked below.
-      - name: Format check (jac fmt --check --lintfix)
-        run: |
-          git ls-files -z -- '*.jac' ':!components/ui/*' \
-            | xargs -0 jac fmt --check --lintfix
+      - name: Check (neojac check flowline)
+        run: neojac check flowline
 
-      # Lint and type check still run when the format check fails, so one run
-      # reports all three signals; the job fails if any step does.
-      - name: Lint (jac check --lint)
+      # Still runs when the check fails, so one run reports both.
+      - name: Format check (neojac fmt --check)
         if: ${{ !cancelled() }}
-        run: |
-          git ls-files -z -- '*.jac' \
-            | xargs -0 jac check --lint --
+        run: neojac fmt --check .
 
-      # `jac check main.jac` does not report errors inside imported modules,
-      # so every file is checked on its own. Two passes, on purpose: on a cold
-      # .jac/cache the 0.34.x placement solver has not yet settled glob-only
-      # modules (components/workflow/kinds.jac, constants.jac, ...) as client
-      # code when a lone component that imports them is analysed, and reports
-      # E5082 "no client-side presence" for imports that build fine from
-      # main.jac. The first pass seeds the cache with settled placements (its
-      # exit code is ignored); the second pass is the one that counts, and
-      # real errors survive it. --disable-error-code E5082 lets enough of the
-      # first pass complete to seed the cache. A genuine E5082 still fails
-      # `jac run` / `jac build`.
-      - name: Type check (jac check)
-        if: ${{ !cancelled() }}
-        run: |
-          check() {
-            git ls-files -z -- '*.jac' \
-              | xargs -0 jac check --nowarn --disable-error-code E5082 "$@" --
-          }
-          # The warm-up's E5082 misses are the cold-cache artefact described
-          # above, so only its summary line is shown; the log stays readable.
-          check --no-print_errs > warmup.log 2>&1 || true
-          echo "warm-up pass (seeds .jac/cache, cold-cache E5082 misses expected, result ignored):"
-          tail -n 1 warmup.log
-          check
-
-  # The other half of CI: does the app actually come up? flowline-dev went
-  # API-only on 2026-09-08 because the deploy skipped the client bundle, and
-  # nothing here ran the deploy path. This job renders the deploy manifests
-  # (dry run) and asserts they build a client and run two workers, then boots
-  # `jac run --no-dev` and drives it over HTTP and in a real browser.
+  # Does the app come up and answer? Builds the native program and its pages,
+  # starts it beside a GitHub stand-in, and runs the four API gates and the
+  # browser gate against it.
   serve:
-    name: app serves / API / browser
+    name: app builds / API gates / browser (${{ matrix.store }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [sqlite, postgres]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: flowline
+          POSTGRES_PASSWORD: ci-postgres
+          POSTGRES_DB: flowline
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flowline"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
 
-      - name: Read the jac version pinned in jac.toml
-        id: pin
+      - name: Install neojac ${{ env.NEOJAC_VERSION }}
         run: |
-          version="$(sed -nE 's/^jac-version *= *"(==)?([0-9][0-9.]*)".*/\2/p' jac.toml)"
-          if [ -z "$version" ]; then
-            echo "::error file=jac.toml::jac-version must be an exact pin"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Install jac ${{ steps.pin.outputs.version }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/jaseci-labs/jaseci/main/scripts/install.sh \
-            | bash -s -- --version "${{ steps.pin.outputs.version }}"
+          curl -fsSL https://github.com/jaseci-labs/neojac/releases/latest/download/install.sh \
+            | bash -s -- --version "$NEOJAC_VERSION"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: jac install (python + npm dependencies)
-        run: jac install
+      - name: neojac install
+        run: neojac install
 
-      # `bundle_storage_class` is the placeholder for the RWX check a real
-      # deploy satisfies on the platform; it is added to a scratch copy only.
-      # So are the extra `[scale.secrets]` keys: jachammer stages one
-      # `KEY = "${KEY}"` per project env key into that table, and jac 0.37.18
-      # fails the dry run on a bare ${VAR} that no secret supplies to the pods.
-      - name: Deploy gate (dry-run manifests build a client bundle, run 2 workers and the review service pod)
-        env:
-          GITHUB_APP_WEBHOOK_SECRET: ci-placeholder
-          GRAFANA_ADMIN_PASSWORD: ci-placeholder
-          JAC_BRIDGE_TOKEN: ci-placeholder
+      - name: Build (the standard store)
+        if: matrix.store == 'sqlite'
+        run: neojac build flowline
+
+      # The place names the Postgres store plugin as a git package. Its own
+      # install puts the package under deploy/postgres/eco, and a build of
+      # the project for the place looks under the project's eco, so it is
+      # copied there.
+      - name: Build (the Postgres place)
+        if: matrix.store == 'postgres'
         run: |
-          cp jac.toml /tmp/jac.toml.orig
-          trap 'mv /tmp/jac.toml.orig jac.toml' EXIT
-          python3 - <<'PY'
-          s = open("jac.toml", encoding="utf-8").read()
-          s = s.replace("[scale.kubernetes]\n", '[scale.kubernetes]\nbundle_storage_class = "ci-placeholder"\n', 1)
-          s = s.replace("[scale.secrets]\n", '[scale.secrets]\nGITHUB_APP_WEBHOOK_SECRET = "${GITHUB_APP_WEBHOOK_SECRET}"\nGRAFANA_ADMIN_PASSWORD = "${GRAFANA_ADMIN_PASSWORD}"\n', 1)
-          open("jac.toml", "w", encoding="utf-8").write(s)
-          PY
-          jac scale deploy --dry-run --show-yaml main.jac > manifests.yaml
-          python3 tests/smoke/deploy_gate.py manifests.yaml
+          (cd deploy/postgres && neojac install)
+          mkdir -p eco
+          cp -R deploy/postgres/eco/jac eco/jac
+          neojac build flowline --place deploy/postgres
+          {
+            echo "DATABASE_URL=postgresql://flowline:ci-postgres@127.0.0.1:5432/flowline"
+            # The service container speaks no TLS.
+            echo "JAC_STORE_TLS=off"
+          } >> "$GITHUB_ENV"
 
       # A local GitHub stand-in so the connect round trip, the poll and the
       # webhook receiver run with no credentials. The App JWT needs a real
@@ -165,13 +121,13 @@ jobs:
             echo "GITHUB_APP_CLIENT_SECRET=ci-secret"
             echo "GITHUB_APP_PRIVATE_KEY=$(openssl genrsa 2048 2>/dev/null | base64 | tr -d '\n')"
             echo "GITHUB_APP_WEBHOOK_SECRET=ci-webhook-secret"
-            # The scheduled GitHub sync ticks every 5 minutes by default; the
-            # webhook gate waits for one pass, so the serve job shortens it.
+            # The scheduled GitHub sync passes every 5 minutes by default; the
+            # webhook gate waits for one pass, so the job shortens it.
             echo "FLOWLINE_SYNC_INTERVAL_SECONDS=30"
-            # Below the workspaces the gate binds, so a tick really caps and
-            # the gate sees the next tick carry the rest.
+            # Below the workspaces the gate binds, so a pass really caps and
+            # the gate sees the next pass carry the rest.
             echo "FLOWLINE_SYNC_MAX_WORKSPACES=2"
-            # The AI runner: the fixed fake review instead of a model, a tick
+            # The AI runner: the fixed fake review instead of a model, a pass
             # every 5 s, retries 2 s apart and a claim that lapses in 8 s, so
             # the agents gate sees its retries in a minute.
             echo "FLOWLINE_FAKE_LLM=1"
@@ -183,53 +139,39 @@ jobs:
             # /metrics answers basic auth with this password; the agents gate
             # reads the AI counters there.
             echo "GRAFANA_ADMIN_PASSWORD=ci-grafana"
+            # The agents gate kills the server mid review and starts it again
+            # with this.
+            echo "FLOWLINE_GATE_RESTART=bash tests/smoke/serve.sh"
           } >> "$GITHUB_ENV"
 
-      # jac.toml ships [scale.monitoring] off (jachammer refuses it on), and the
-      # same switch gates /metrics, which the agents gate reads. The runner's
-      # checkout is the only copy changed.
-      - name: Turn /metrics on for the gates
-        run: |
-          python3 - <<'PY'
-          s = open("jac.toml", encoding="utf-8").read()
-          off = "[scale.monitoring]\nenabled = false\n"
-          assert s.count(off) == 1, "jac.toml [scale.monitoring] is not the shape this step rewrites"
-          open("jac.toml", "w", encoding="utf-8").write(s.replace(off, "[scale.monitoring]\nenabled = true\n"))
-          PY
+      - name: Serve the built program (background)
+        run: bash tests/smoke/serve.sh
 
-      - name: Serve the app (jac run --no-dev, background)
-        run: |
-          nohup jac run --no-dev --port 8000 main.jac > serve.log 2>&1 &
-          echo $! > serve.pid
+      - name: API gate (register, sign in, walkers, concurrency)
+        run: python3 tests/smoke/api_gate.py http://127.0.0.1:8000
 
-      - name: API gate (shell, bundle, register, login, walkers, concurrency)
-        run: python3 tests/smoke/api_gate.py http://localhost:8000
-
-      - name: Webhook gate (connect, back-fill, signed deliveries, drain, isolation, no GitHub call on a page load, the scheduled pass)
-        run: python3 tests/smoke/webhook_gate.py http://localhost:8000 http://127.0.0.1:8099
+      - name: Webhook gate (connect, back-fill, signed deliveries, drain, isolation, the scheduled pass)
+        run: python3 tests/smoke/webhook_gate.py http://127.0.0.1:8000 http://127.0.0.1:8099
 
       - name: Automation gate (entry rules, label, merge and review triggers, PR linking)
-        run: python3 tests/smoke/automation_gate.py http://localhost:8000 http://127.0.0.1:8099
+        run: python3 tests/smoke/automation_gate.py http://127.0.0.1:8000 http://127.0.0.1:8099
 
-      - name: Agents gate (AI responsibilities queued on a move, the runner, the review service)
-        run: python3 tests/smoke/agents_gate.py http://localhost:8000 http://127.0.0.1:8099
-
-      - name: Two worker processes are serving
-        run: grep -E "supervising [2-9][0-9]* worker" serve.log
+      - name: Agents gate (AI responsibilities queued on a move, the runner, a server killed mid review)
+        run: python3 tests/smoke/agents_gate.py http://127.0.0.1:8000 http://127.0.0.1:8099
 
       - name: Install Playwright
         run: |
           python3 -m pip install --quiet playwright
           python3 -m playwright install --with-deps chromium
 
-      - name: Browser gate (sign up, setup, flow line, New task, card, GitHub install once)
-        run: python3 tests/smoke/browser_gate.py http://localhost:8000 http://127.0.0.1:8099
+      - name: Browser gate (sign up, setup, board, flow line, roadmap, overview, AI, Ask, GitHub install once)
+        run: python3 tests/smoke/browser_gate.py http://127.0.0.1:8000 http://127.0.0.1:8099
 
       - name: Failure screenshot
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:
-          name: browser-gate-failure
+          name: browser-gate-failure-${{ matrix.store }}
           path: browser_gate_failure.png
           if-no-files-found: ignore
 

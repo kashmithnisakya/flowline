@@ -71,8 +71,7 @@ def main() -> int:
 
     # ------------------------------------------------------------ template
     walker("ApplyTemplate", {"template_key": "jaseci"})
-    _, raw = req(wg.BASE, "POST", "/walker/GetFlowLine", {"project_id": pid})
-    steps = (json.loads(raw).get("data") or {}).get("reports", [[]])[0]
+    steps = (wg.spawn("GetFlowLine", {"project_id": pid})[1] or [[]])[0]
     by = {s["name"]: s for s in steps}
     check("template seeds the seven steps in order", [s["name"] for s in steps] == STEPS, [s["name"] for s in steps])
     check("  Ready needs a due date, In review a linked PR",

@@ -13,12 +13,11 @@ flowchart LR
 ```
 
 There is one `LogDay` per date under the `Logs` box, and each entry hangs off
-its day. Reading a date range asks the store for the days between two ISO
-dates (`days_between`), so a week costs the same however long the history
-grows. Each day keeps its tallies (`entry_total`, and `member_counts`: entries
+its day. Reading a date range takes the days between two ISO dates
+(`days_between`) and only then their entries. Each day keeps its tallies (`entry_total`, and `member_counts`: entries
 per person named on them) and each entry a unique `sort_key` (its stamp as
-digits, then its id), all written with the entry. A page of the log is cut in
-the store, and the log's counts read the tallies, never the entries. A day
+digits, then its id), all written with the entry. A page of the log is cut day
+by day, and the log's counts read the tallies, never the entries. A day
 written before those fields existed is tallied once, on its first read, which
 also folds a backfill it holds: more than ten single-issue import lines for
 one repo and status become that day's batch line.

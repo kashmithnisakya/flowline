@@ -1,7 +1,7 @@
 # Build the docs site (docs/mkdocs.yml) and publish it to GitHub Pages. The
-# API reference is generated from the Jac sources, so a PR touching walkers or
-# models rebuilds it too: --strict fails on broken links, stale directives and
-# walkers routed from main.jac that no page documents.
+# API reference is generated from the Jac sources and their notes, so a PR
+# touching walkers or models rebuilds it too: --strict fails on broken links,
+# stale directives and walkers the server answers that no page documents.
 name: Docs
 
 on:
@@ -12,6 +12,7 @@ on:
       - "models.jac"
       - "constants.jac"
       - "main.jac"
+      - "notes/**"
       - "services/**"
       - "jac.toml"
       - "assets/brand/**"
@@ -23,6 +24,7 @@ on:
       - "models.jac"
       - "constants.jac"
       - "main.jac"
+      - "notes/**"
       - "services/**"
       - "jac.toml"
       - "assets/brand/**"

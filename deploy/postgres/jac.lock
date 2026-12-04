@@ -1,0 +1,13 @@
+# Written by neojac: what each ecosystem's own resolver pinned for jac.toml.
+# `neojac install --frozen` installs exactly this.
+version = 2
+
+[jac.pgstore]
+digest = "sha256:35bae3136c89abb15d938f91d75477fe1926470a8ead44a803e7a0b8dc40f0ff"
+installer = "neojac"
+version = "0.1.0"
+
+[jac.pgstore.from]
+commit = "754545009451f3cf06e4b38b4aaeaeff6862e1d7"
+git = "https://github.com/MusabMahmoodh/neojac-postgres"
+rev = "v0.2.1"

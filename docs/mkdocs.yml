@@ -101,6 +101,7 @@ watch:
   - ../constants.jac
   - ../main.jac
   - ../jac.toml
+  - ../notes
   - ../services
 
 plugins:
@@ -162,7 +163,7 @@ nav:
   - Home: index.md
   - Get started:
       - get-started/index.md
-      - Install Jac: get-started/install-jac.md
+      - Install neojac: get-started/install-jac.md
       - Run locally: get-started/run-locally.md
       - Configuration: get-started/configuration.md
       - Single sign-on: get-started/sso.md

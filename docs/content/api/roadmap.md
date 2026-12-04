@@ -30,12 +30,12 @@ date are counted in `unscheduled`
 instead.
 
 ```bash
-curl -X POST $BASE/walker/RoadmapSnapshot -H "Authorization: Bearer $TOKEN" \
+curl -X POST $API/services.roadmap.roadmap/RoadmapSnapshot -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"project_id": "<project-id>", "from_date": "2026-09-01", "to_date": "2026-11-23"}'
+  -d '{"fields": {"project_id": "<project-id>", "from_date": "2026-09-01", "to_date": "2026-11-23"}}'
 ```
 
-```json title="data.reports"
+```json title="reports"
 [
   {
     "from_date": "2026-09-01", "to_date": "2026-11-23",

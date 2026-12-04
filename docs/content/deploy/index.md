@@ -5,6 +5,21 @@ itself. The supported path is jachammer, which runs that render for you on a
 managed cluster with Postgres provisioned.
 { .fl-lede }
 
+!!! warning "This section describes the jaclang deployment"
+
+    flowline now builds with neojac, and the deploy pages have not been
+    carried over. The Kubernetes application, the gateway, the worker counts
+    and the jachammer commands below belong to the earlier deployment, which
+    ran the app on jaclang.
+
+    What is verified for neojac: the app is one program, built with
+    `neojac build flowline --place deploy/postgres`, configured by environment
+    variables ([Configuration](../get-started/configuration.md)) and run
+    beside Postgres 17
+    ([Run on Postgres](../get-started/run-locally.md#run-on-postgres)). neojac
+    has a hosting command of its own, `neojac launch`; it has not been tried
+    with flowline.
+
 ## What gets deployed
 
 ```mermaid

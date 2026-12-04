@@ -5,6 +5,21 @@ cluster. Its CLI bundles the repo, uploads it, and follows the rollout until the
 URL answers.
 { .fl-lede }
 
+!!! warning "This page describes the jaclang deployment"
+
+    flowline now builds with neojac, and this page has not been carried over.
+    jachammer deploys the earlier, jaclang build of the app: its bundle, its
+    `jac.toml` checks and the `jac` commands below do not apply to a neojac
+    build, and no neojac deployment through jachammer has been tried.
+
+    What is verified for neojac: the app is one program, built with
+    `neojac build flowline --place deploy/postgres`, configured by environment
+    variables ([Configuration](../get-started/configuration.md)) and run
+    beside Postgres 17
+    ([Run on Postgres](../get-started/run-locally.md#run-on-postgres)). neojac
+    has a hosting command of its own, `neojac launch`; it has not been tried
+    with flowline.
+
 ## 1. Install the CLI
 
 ```bash

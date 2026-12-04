@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for the GitHub integration against a running `jac run --no-dev`
+"""Smoke test for the GitHub integration against a running `neojac run flowline`
 server whose GITHUB_API_BASE / GITHUB_WEB_BASE point at github_stub.py: the
 real connect round trip binds the installation, the poll back-fills the
 stub's issues, and signed deliveries to /webhook/GithubEvent are queued by
@@ -17,7 +17,9 @@ import urllib.error
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+import re
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000").rstrip("/")
 STUB = (sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.1:8099").rstrip("/")
@@ -41,6 +43,16 @@ INST_NONE = 555
 READY_TIMEOUT = 600
 TOKEN = ""
 FAILS: list[str] = []
+# The accounts plugin takes 10 registrations from one client address in 15
+# minutes, and a gate makes more. The server is started with
+# JAC_TRANSPORT_CLIENT_HEADER=x-gate-client, so each account this gate makes
+# comes from an address of its own.
+CLIENT = "10.0.0.1"
+
+
+def new_client():
+    global CLIENT
+    CLIENT = "10." + ".".join(str(b) for b in uuid.uuid4().bytes[:3])
 
 
 def req(base, method, path, body=None, headers=None, raw=None, auth=True):
@@ -53,6 +65,7 @@ def req(base, method, path, body=None, headers=None, raw=None, auth=True):
         h["Content-Type"] = "application/json"
     if auth and TOKEN:
         h["Authorization"] = f"Bearer {TOKEN}"
+    h["X-Gate-Client"] = CLIENT
     if headers:
         h.update(headers)
     r = urllib.request.Request(base + path, data=data, method=method, headers=h)
@@ -63,14 +76,40 @@ def req(base, method, path, body=None, headers=None, raw=None, auth=True):
         return e.code, e.read()
 
 
-def walker(name, body=None):
-    status, raw = req(BASE, "POST", f"/walker/{name}", body or {})
+def endpoints():
+    # Every walker the server declares, by the module that declares it: a
+    # walker is served at /__jac/spawn/<space>/<module>/<name>.
+    repo, found = Path(__file__).resolve().parents[2], {}
+    for path in sorted((repo / "services").rglob("*.jac")):
+        if path.name.endswith((".impl.jac", ".test.jac")):
+            continue
+        module = ".".join(path.relative_to(repo).with_suffix("").parts)
+        for name in re.findall(r"^walker(?::\w+)?\s+(\w+)", path.read_text(), re.M):
+            found[name] = module
+    return found
+
+
+ENDPOINTS = endpoints()
+
+
+def spawn(name, body=None):
+    """One walker call: its status, its reports and the raw reply. A walker
+    that declares its reports' type carries them among its fields; one that
+    does not carries them beside the fields."""
+    module = ENDPOINTS.get(name, "unknown")
+    status, raw = req(BASE, "POST", f"/__jac/spawn/api/{module}/{name}", {"fields": body or {}})
     try:
-        payload = json.loads(raw)
-    except ValueError:
-        payload = {}
-    data = payload.get("data") if isinstance(payload, dict) else None
-    reports = (data or {}).get("reports") if isinstance(data, dict) else None
+        data = json.loads(raw).get("data") or {}
+    except (ValueError, AttributeError):
+        data = {}
+    reports = data.get("reports")
+    if reports is None and isinstance(data.get("fields"), dict):
+        reports = data["fields"].get("reports")
+    return status, reports or [], raw
+
+
+def walker(name, body=None):
+    status, reports, raw = spawn(name, body)
     rep = reports[0] if reports else None
     return rep if isinstance(rep, dict) else {"_status": status, "_raw": raw[:300].decode(errors="replace")}
 
@@ -86,7 +125,7 @@ def wait_ready():
     deadline = time.time() + READY_TIMEOUT
     while time.time() < deadline:
         try:
-            if req(BASE, "GET", "/healthz/ready", auth=False)[0] == 200:
+            if req(BASE, "GET", "/__jac/auth/", auth=False)[0] == 200:
                 return True
         except (urllib.error.URLError, OSError):
             pass
@@ -97,17 +136,11 @@ def wait_ready():
 def login(label):
     global TOKEN
     tag = uuid.uuid4().hex[:8]
-    email, password = f"wh-{label}-{tag}@flowline-ci.invalid", f"Ci-{tag}-Xy7!"
-    status, raw = req(BASE, "POST", "/user/register", {
-        "identities": [{"type": "email", "value": email}],
-        "credential": {"type": "password", "password": password},
-        "profile": {"org_name": f"Webhook {label}"},
-    }, auth=False)
+    name, password = f"wh-{label}-{tag}"[:32], f"Ci-{tag}-Xy7!"
+    new_client()
+    status, raw = req(BASE, "POST", "/__jac/auth/register", {"username": name, "password": password}, auth=False)
     assert status in (200, 201), ("register", status, raw[:200])
-    status, raw = req(BASE, "POST", "/user/login", {
-        "identity": {"type": "email", "value": email},
-        "credential": {"type": "password", "password": password},
-    }, auth=False)
+    status, raw = req(BASE, "POST", "/__jac/auth/login", {"username": name, "password": password}, auth=False)
     tok = json.loads(raw).get("data", {}).get("token", "") if raw else ""
     assert tok, ("login", status, raw[:200])
     TOKEN = tok
@@ -116,9 +149,9 @@ def login(label):
 
 def project():
     """Every repo and task needs a project; one per workspace is enough.
-    SaveProject reports the raw node, whose id rides as _jac_id."""
+    SaveProject reports the raw node, whose id rides as __jid."""
     rep = walker("SaveProject", {"name": "Webhook project"})
-    return rep.get("id") or rep.get("_jac_id") or ""
+    return rep.get("id") or rep.get("__jid") or ""
 
 
 def connect(installation_id):
@@ -147,12 +180,10 @@ def deliver(event, payload, secret=None, delivery=None):
     status, raw = req(BASE, "POST", "/webhook/GithubEvent", headers=headers, raw=body, auth=False)
     rep = {}
     try:
-        data = json.loads(raw).get("data") or {}
-        reps = data.get("reports") or []
-        rep = reps[0] if reps and isinstance(reps[0], dict) else {}
-    except (ValueError, AttributeError):
+        rep = json.loads(raw)
+    except ValueError:
         pass
-    return status, rep
+    return status, rep if isinstance(rep, dict) else {}
 
 
 def drain():
@@ -188,8 +219,7 @@ def task_by_title(title):
 
 
 def repo_flags(full_name):
-    status, raw = req(BASE, "POST", "/walker/ListRepos", {})
-    reps = (json.loads(raw).get("data") or {}).get("reports") or []
+    status, reps, raw = spawn("ListRepos")
     rows = reps[0] if reps and isinstance(reps[0], list) else reps
     for r in rows:
         if r.get("full_name") == full_name:
@@ -198,15 +228,13 @@ def repo_flags(full_name):
 
 
 def repo_id(full_name):
-    status, raw = req(BASE, "POST", "/walker/ListRepos", {})
-    reps = (json.loads(raw).get("data") or {}).get("reports") or []
+    status, reps, raw = spawn("ListRepos")
     rows = reps[0] if reps and isinstance(reps[0], list) else reps
     return next((r.get("id", "") for r in rows if r.get("full_name") == full_name), "")
 
 
 def repo_flag(full_name, key):
-    status, raw = req(BASE, "POST", "/walker/ListRepos", {})
-    reps = (json.loads(raw).get("data") or {}).get("reports") or []
+    status, reps, raw = spawn("ListRepos")
     rows = reps[0] if reps and isinstance(reps[0], list) else reps
     return next((bool(r.get(key)) for r in rows if r.get("full_name") == full_name), None)
 

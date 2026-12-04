@@ -11,11 +11,11 @@ Source: `services/projects/projects.jac`.
 sorted by name, archived projects included. A workspace with no projects
 reports `[]` and creates nothing.
 
-```json title="data.reports"
+```json title="reports"
 [
   [
-    { "_jac_id": "<project-id>", "name": "Docs site", "description": "", "active": true },
-    { "_jac_id": "<project-id-2>", "name": "Mobile app", "description": "iOS first", "active": false }
+    { "__jid": "<project-id>", "name": "Docs site", "description": "", "active": true },
+    { "__jid": "<project-id-2>", "name": "Mobile app", "description": "iOS first", "active": false }
   ]
 ]
 ```
@@ -32,9 +32,9 @@ unknown or foreign (it never falls back to creating).
 are not required to be unique.
 
 ```bash
-curl -X POST $BASE/walker/SaveProject -H "Authorization: Bearer $TOKEN" \
+curl -X POST $API/services.projects.projects/SaveProject -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"name": "Docs site", "description": "The public docs"}'
+  -d '{"fields": {"name": "Docs site", "description": "The public docs"}}'
 ```
 
 ::: walker ArchiveProject
