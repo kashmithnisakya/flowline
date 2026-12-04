@@ -127,13 +127,13 @@ impl SaveAgent.create with Agents entry {
     made = here ++> Agent(name=self.name.strip(), created_at=now_iso());
     on_attached(root, made);
     self.apply(root, made);
-    report {"ok": True, "agent": agent_view(made)};
+    report {"ok": True, "agent": encode(agent_view(made))};
     disengage;
 }
 
 impl SaveAgent.update with Agent entry {
     self.apply(root, here);
-    report {"ok": True, "agent": agent_view(here)};
+    report {"ok": True, "agent": encode(agent_view(here))};
     disengage;
 }
 
@@ -178,7 +178,7 @@ impl SetAgentEnabled.flip with Agent entry {
     }
     here.enabled = self.enabled;
     here.updated_at = now_iso();
-    report {"ok": True, "agent": agent_view(here)};
+    report {"ok": True, "agent": encode(agent_view(here))};
     disengage;
 }
 
@@ -229,7 +229,7 @@ impl SaveAgentCanvas.start with Root entry {
 impl SaveAgentCanvas.save with Agent entry {
     here.canvas = clean_canvas(self.canvas);
     here.updated_at = now_iso();
-    report {"ok": True, "agent": agent_view(here)};
+    report {"ok": True, "agent": encode(agent_view(here))};
     disengage;
 }
 

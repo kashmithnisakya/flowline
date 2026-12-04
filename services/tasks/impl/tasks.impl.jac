@@ -197,13 +197,13 @@ impl column_ranks(holder: Root) -> tuple[list[str], dict[str, int], dict[str, in
 }
 
 impl sort_tasks(holder: Root, rows: list[Task], field: str, reverse: bool) {
-    rows.sort(key=lambda (t: Task) { jid(t); });
+    rows.sort(key=lambda (t: Task) { jid(t) });
     if field == "step" {
         (keys, rank, kind_rank) = column_ranks(holder);
         rows.sort(key=lambda (t: Task) { t.sort_order });
-        rows.sort(key=lambda (t: Task) { column_rank(t, rank, kind_rank); }, reverse=reverse);
+        rows.sort(key=lambda (t: Task) { column_rank(t, rank, kind_rank) }, reverse=reverse);
     } elif field == "title" {
-        rows.sort(key=lambda (t: Task) { t.title.lower(); }, reverse=reverse);
+        rows.sort(key=lambda (t: Task) { t.title.lower() }, reverse=reverse);
     } elif field == "priority" {
         rows.sort(
             key=lambda (t: Task) {
@@ -212,7 +212,7 @@ impl sort_tasks(holder: Root, rows: list[Task], field: str, reverse: bool) {
             reverse=reverse,
         );
     } elif field == "category" {
-        rows.sort(key=lambda (t: Task) { t.category.lower(); }, reverse=reverse);
+        rows.sort(key=lambda (t: Task) { t.category.lower() }, reverse=reverse);
     } elif field == "estimate" {
         rows.sort(key=lambda (t: Task) { t.estimate }, reverse=reverse);
     } elif field == "due" {
@@ -443,12 +443,12 @@ impl ListTasks.page_of(holder: Root, pool: list[Task], projects: list[Project]) 
     if self.scope == "working" and cutoff and not filtered {
         older = tally_totals(holder)[1] - recent_done;
     }
-    picked.sort(key=lambda (t: Task) { jid(t); });
+    picked.sort(key=lambda (t: Task) { jid(t) });
     if self.sort {
         sort_tasks(holder, picked, self.sort, self.sort_dir == "desc");
     } elif needle {
         picked.sort(key=lambda (t: Task) { t.updated_at }, reverse=True);
-        picked.sort(key=lambda (t: Task) { title_rank(t.title, needle); });
+        picked.sort(key=lambda (t: Task) { title_rank(t.title, needle) });
     } elif self.scope == "older" or self.scope == "done" {
         picked.sort(key=lambda (t: Task) { t.updated_at }, reverse=True);
     } elif self.scope == "attention" {
@@ -834,7 +834,7 @@ impl ListTaskTitles.gather with Root entry {
     ensure_tallies(here);
     (p, size, start, end) = page_bounds(1, self.limit, 500, 500);
     picked = working_tasks(here, done_cutoff(self.done_days));
-    picked.sort(key=lambda (t: Task) { jid(t); });
+    picked.sort(key=lambda (t: Task) { jid(t) });
     order_working(picked);
     report [TaskTitle(id=jid(t), title=t.title) for t in picked[:size]];
 }
@@ -1007,7 +1007,7 @@ impl MoveTask.landing_sort(holder: Root, moving: Task, landing: str) -> float {
             return mid;
         }
         col = self.others(self.column_all(holder, landing), moving);
-        col.sort(key=lambda (t: Task) { jid(t); });
+        col.sort(key=lambda (t: Task) { jid(t) });
         col.sort(key=lambda (t: Task) { t.sort_order });
         slot = len(col);
         for (i, t) in enumerate(col) {

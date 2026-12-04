@@ -180,7 +180,7 @@ impl SaveRole.save with Roles entry {
             }
         }
     }
-    report {"ok": True, "role": role_view(target)};
+    report {"ok": True, "role": encode(role_view(target))};
 }
 
 impl DeleteRole.start with Root entry {

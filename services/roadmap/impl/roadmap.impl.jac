@@ -80,7 +80,7 @@ impl RoadmapSnapshot.plan(
             placed.append([t, span[0], span[1]]);
         }
     }
-    placed.sort(key=lambda (row: list[any]) { jid(row[0]); });
+    placed.sort(key=lambda (row: list[any]) { jid(row[0]) });
     placed.sort(key=lambda (row: list[any]) { row[1] });
     page = placed[:ROADMAP_MAX_ROWS];
     tasks: list[Task] = [row[0] for row in page];

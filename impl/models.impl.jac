@@ -320,8 +320,8 @@ impl projects_of(holder: Root) -> list[Project] {
 
 impl default_project(holder: Root) -> Project | None {
     live = [p for p in projects_of(holder) if p.active];
-    live.sort(key=lambda (p: Project) { jid(p); });
-    live.sort(key=lambda (p: Project) { p.name.lower(); });
+    live.sort(key=lambda (p: Project) { jid(p) });
+    live.sort(key=lambda (p: Project) { p.name.lower() });
     live.sort(key=lambda (p: Project) { p.created_at });
     return live[0] if live else None;
 }
@@ -403,7 +403,7 @@ impl runs_of_task(holder: Root, tid: str) -> list[AgentRun] {
     for box in [holder --> [?:AgentRuns]] {
         out.extend([box --> [?:AgentRun, task_id == tid]]);
     }
-    out.sort(key=lambda (r: AgentRun) { jid(r); }, reverse=True);
+    out.sort(key=lambda (r: AgentRun) { jid(r) }, reverse=True);
     out.sort(key=lambda (r: AgentRun) { r.queued_at }, reverse=True);
     return out;
 }

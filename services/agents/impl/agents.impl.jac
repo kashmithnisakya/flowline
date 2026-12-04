@@ -110,7 +110,7 @@ impl SaveResponsibility.create with Role entry {
         on_attached(root, target);
     }
     self.apply(root, target);
-    report {"ok": True, "responsibility": responsibility_view(target, jid(here))};
+    report {"ok": True, "responsibility": encode(responsibility_view(target, jid(here)))};
     disengage;
 }
 
@@ -120,7 +120,7 @@ impl SaveResponsibility.update with Responsibility entry {
         disengage;
     }
     self.apply(root, here);
-    report {"ok": True, "responsibility": responsibility_view(here)};
+    report {"ok": True, "responsibility": encode(responsibility_view(here))};
     disengage;
 }
 
@@ -159,7 +159,7 @@ impl ListRuns.start with Root entry {
 
 impl ListRuns.gather with AgentRuns entry {
     runs = [here --> [?:AgentRun, task_id == self.task_id]] if self.task_id else [];
-    runs.sort(key=lambda (r: AgentRun) { jid(r); }, reverse=True);
+    runs.sort(key=lambda (r: AgentRun) { jid(r) }, reverse=True);
     runs.sort(key=lambda (r: AgentRun) { r.queued_at }, reverse=True);
     report [agent_run_view(r) for r in runs];
 }
@@ -168,7 +168,7 @@ impl attention_runs(box: AgentRuns) -> list[AgentRun] {
     since = shift_day(today_iso(), -ATTENTION_DAYS);
     out = list([box --> [?:AgentRun, status == "failed", queued_at >= since]]);
     out.extend([box --> [?:AgentRun, verdict == "request_changes", queued_at >= since]]);
-    out.sort(key=lambda (r: AgentRun) { jid(r); }, reverse=True);
+    out.sort(key=lambda (r: AgentRun) { jid(r) }, reverse=True);
     out.sort(key=lambda (r: AgentRun) { r.queued_at }, reverse=True);
     return out;
 }

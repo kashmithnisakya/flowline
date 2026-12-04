@@ -27,7 +27,7 @@ impl BoardSnapshot.gather with Root entry {
             older = scoped.done_total - recent_done;
         }
     }
-    picked.sort(key=lambda (t: Task) { jid(t); });
+    picked.sort(key=lambda (t: Task) { jid(t) });
     order_working(picked);
     members: list[MemberView] = [];
     projects: list[Project] = [];

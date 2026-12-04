@@ -43,7 +43,7 @@ impl _blocked_items(
     open: list[Task], names: TaskNames, reasons: dict[str, tuple[str, str]]
 ) -> list[BlockedItem] {
     stuck = [t for t in open if t.status == "Blocked"];
-    stuck.sort(key=lambda (t: Task) { jid(t); });
+    stuck.sort(key=lambda (t: Task) { jid(t) });
     order_attention(stuck);
     rows: list[BlockedItem] = [];
     for t in stuck {
@@ -226,7 +226,7 @@ impl OverviewSnapshot.build with Root entry {
     week_done = done_since(here, week_of(self.monday));
     names = task_names(here);
     flagged = [t for t in open if needs_attention(t, today)];
-    flagged.sort(key=lambda (t: Task) { jid(t); });
+    flagged.sort(key=lambda (t: Task) { jid(t) });
     order_attention(flagged);
     members: list[MemberView] = [];
     for m in members_of(here) {

@@ -77,7 +77,7 @@ impl fold_imports(day: LogDay, rows: list[LogEntry]) -> list[LogEntry] {
 
 impl days_newest_first(holder: Root, since: str, until: str) -> list[LogDay] {
     days = days_between(holder, since, until);
-    days.sort(key=lambda (d: LogDay) { jid(d); });
+    days.sort(key=lambda (d: LogDay) { jid(d) });
     days.sort(key=lambda (d: LogDay) { d.date }, reverse=True);
     return days;
 }

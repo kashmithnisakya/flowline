@@ -1,3 +1,4 @@
+import from stdjac { encode }
 glob FILTER_SET_MAX: int = 50,
      FILTER_NAME_MAX: int = 60,
      FILTER_VALUE_MAX: int = 200,

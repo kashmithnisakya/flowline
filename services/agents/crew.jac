@@ -1,3 +1,4 @@
+import from stdjac { encode }
 def tool_kind(key: str) -> str;
 
 def kept_ids(holder: Root, ids: list[str], steps: bool) -> list[str];

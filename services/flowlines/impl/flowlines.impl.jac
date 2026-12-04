@@ -112,7 +112,7 @@ impl read_flow_line(
         }
     }
     pool = flow_pool(holder, project_id, done_days);
-    pool.sort(key=lambda (t: Task) { jid(t); });
+    pool.sort(key=lambda (t: Task) { jid(t) });
     pool.sort(key=lambda (t: Task) { t.sort_order });
     for t in pool {
         landing = landing_step(t, known, first_of_kind);
@@ -171,7 +171,7 @@ impl ListStepTasks.gather with WorkflowStep entry {
         }
         picked.append(t);
     }
-    picked.sort(key=lambda (t: Task) { jid(t); });
+    picked.sort(key=lambda (t: Task) { jid(t) });
     picked.sort(key=lambda (t: Task) { t.sort_order });
     report TaskPage(
         rows=hydrate_rows(root, picked[start:end]),

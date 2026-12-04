@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Smoke test against a running `jac run --no-dev` server: the web app shell
-and its bundle are served, the API rejects anonymous calls, and a fresh
-account can register, log in and drive the core walkers, including a burst of
-concurrent reads. Usage: api_gate.py [base_url]"""
+"""Smoke test against a running `neojac run flowline` server: the API rejects
+anonymous calls, and a fresh account can register, sign in and drive the core
+walkers, including a burst of concurrent reads. Usage: api_gate.py [base_url]"""
 import json
 import re
 import sys
@@ -13,6 +12,7 @@ import uuid
 from collections import Counter
 from datetime import date, timedelta
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000").rstrip("/")
 # A clean boot on a CI runner has taken about 7 minutes since jac 0.38.
@@ -20,30 +20,24 @@ READY_TIMEOUT = 600
 TOKEN = ""
 FAILS: list[str] = []
 
-# The browser caches a walker for 60 s only when the served effects table
-# says `unknown: false, writes: []`. These readers are declared through a
-# same-module @effects helper; recognition can vary between builds, so the
-# table of THIS build is asserted here.
-CACHED_READERS = [
-    "GetWorkspace", "ListMembers", "ListProjects", "ListRoles",
-    "GetFlowLine", "GetFlowLineMeta", "ListRepos", "GithubStatus", "ListResponsibilities",
-]
-# Since 0.38 a clean build ignores @effects (jaseci-labs/jac#10410); the
-# stand-in in services/compat restores these declarations, so this is empty.
-# A reader named here warns rather than fails, for the next such regression.
-EFFECTS_REGRESSION: set[str] = set()
-# Task lists stay uncached on purpose: a colleague's move, a webhook drain or
-# a sync from another tab must show on the next call, not 60 s later.
-LIVE_READERS = [
-    "BoardSnapshot", "ListTasks", "OverviewSnapshot", "ListLogEntries",
-    "TaskCounts", "TaskHistory", "RoadmapSnapshot", "ListStepTasks", "ListRuns", "ListAgentRuns",
-]
-MUTATORS = [
-    "CreateTask", "UpdateTask", "MoveTask", "DeleteTask", "SaveMember", "SaveProject",
-    "SaveRole", "SaveStep", "AddRepo", "SyncGithub", "ApplyTemplate",
-    "SetBoardFilters", "SaveFilterSet", "DeleteFilterSet",
-    "SetAiEnabled", "SaveResponsibility", "DeleteResponsibility", "RetryRun", "CancelRun",
-]
+REPO = Path(__file__).resolve().parents[2]
+SPACE = "api"
+
+
+def endpoints() -> dict:
+    # Every walker the server declares, by the module that declares it: a
+    # walker is served at /__jac/spawn/<space>/<module>/<name>.
+    found = {}
+    for path in sorted((REPO / "services").rglob("*.jac")):
+        if path.name.endswith((".impl.jac", ".test.jac")):
+            continue
+        module = ".".join(path.relative_to(REPO).with_suffix("").parts)
+        for name in re.findall(r"^walker(?::\w+)?\s+(\w+)", path.read_text(), re.M):
+            found[name] = module
+    return found
+
+
+ENDPOINTS = endpoints()
 
 
 def req(method, path, body=None, accept="application/json"):
@@ -88,15 +82,20 @@ def find_key(obj, *keys):
 
 
 def walker(name, body=None):
-    status, _, raw = req("POST", f"/walker/{name}", body or {})
+    module = ENDPOINTS.get(name, "unknown")
+    status, _, raw = req("POST", f"/__jac/spawn/{SPACE}/{module}/{name}", {"fields": body or {}})
     try:
         payload = json.loads(raw)
     except ValueError:
         payload = {"raw": raw[:300].decode(errors="replace")}
     data = payload.get("data") if isinstance(payload, dict) else None
-    reports = (data or {}).get("reports") if isinstance(data, dict) else None
-    if reports is None and isinstance(payload, dict):
-        reports = payload.get("reports")
+    # A walker that declares its reports' type carries them among its fields;
+    # one that does not carries them beside the fields.
+    reports = None
+    if isinstance(data, dict):
+        reports = data.get("reports")
+        if reports is None and isinstance(data.get("fields"), dict):
+            reports = data["fields"].get("reports")
     return status, payload, reports or []
 
 
@@ -326,9 +325,9 @@ def parity_suite(project_id, member_id, tag):
     check("parity: the Simple template's way back fires on changes requested",
           "changes_requested" in review.get("next_triggers", []), review)
     p2 = report("SaveProject", {"name": "CI Parity", "description": ""})
-    p2_id = str(find_key(p2, "id", "_jac_id") or "")
+    p2_id = str(find_key(p2, "id", "__jid") or "")
     m2 = report("SaveMember", {"first_name": "Omar", "last_name": "Diaz"})
-    m2_id = str(find_key(m2, "id", "_jac_id") or "")
+    m2_id = str(find_key(m2, "id", "__jid") or "")
     check("parity: second project and member", bool(p2_id) and bool(m2_id))
     links = {}
     plan = [
@@ -399,7 +398,7 @@ def log_pages(body):
 
 
 def entry_id(row):
-    return find_key(row, "id", "_jac_id")
+    return find_key(row, "id", "__jid")
 
 
 def log_paging_suite(project_id, tag):
@@ -635,13 +634,10 @@ def history_store_suite(project_id, member_id):
 
 def sign_up(tag):
     # A second account for the tenant checks: its token, or "" on failure.
-    email, password = f"ci-{tag}@flowline-ci.invalid", f"Pw-{tag}-Xy7!"
-    req("POST", "/user/register", {"identities": [{"type": "email", "value": email}],
-                                   "credential": {"type": "password", "password": password},
-                                   "profile": {"org_name": "CI Other"}})
-    _, _, raw = req("POST", "/user/login", {"identity": {"type": "email", "value": email},
-                                           "credential": {"type": "password", "password": password}})
-    return str(find_key(json.loads(raw) if raw else {}, "token", "access_token") or "")
+    name, password = f"ci-{tag}", f"Pw-{tag}-Xy7!"
+    req("POST", "/__jac/auth/register", {"username": name, "password": password})
+    _, _, raw = req("POST", "/__jac/auth/login", {"username": name, "password": password})
+    return str(find_key(json.loads(raw) if raw else {}, "token") or "")
 
 
 def filter_sets_suite(project_id, member_id, tag):
@@ -816,47 +812,11 @@ def ai_suite(task_id, tag):
           str(settings()))
 
 
-def effects_table(html: str) -> dict:
-    # The shell carries the compiler's endpoint effects in its __jac_init__
-    # JSON; the client runtime reads its cache verdicts from this table.
-    m = re.search(r'<script[^>]*id="__jac_init__"[^>]*>(.*?)</script>', html, re.S)
-    if not m:
-        return {}
-    try:
-        table = json.loads(m.group(1)).get("endpointEffects") or {}
-    except ValueError:
-        return {}
-    return {v.get("name"): v for v in table.values()
-            if isinstance(v, dict) and v.get("kind") == "walker"}
-
-
-def check_effects(html: str) -> None:
-    table = effects_table(html)
-    check("shell carries the endpoint effects table", len(table) > 20, str(len(table)))
-    for name in CACHED_READERS:
-        row = table.get(name) or {}
-        detail = f"unknown={row.get('unknown')} writes={row.get('writes')} assumptions={row.get('assumptions')}"
-        if name in EFFECTS_REGRESSION and row.get("unknown") is True:
-            print(f"warn {name} is a cacheable reader  [{detail}]  jaseci-labs/jac#10410")
-            continue
-        check(f"{name} is a cacheable reader",
-              row.get("unknown") is False and row.get("writes") == [], detail)
-    for name in LIVE_READERS:
-        row = table.get(name) or {}
-        check(f"{name} is never served from the cache",
-              bool(row) and (row.get("unknown") or bool(row.get("writes"))),
-              f"unknown={row.get('unknown')} writes={row.get('writes')}")
-    for name in MUTATORS:
-        row = table.get(name) or {}
-        check(f"{name} is a writer", bool(row.get("writes")),
-              f"unknown={row.get('unknown')} writes={row.get('writes')}")
-
-
 def wait_ready():
     deadline = time.time() + READY_TIMEOUT
     while time.time() < deadline:
         try:
-            status, _, _ = req("GET", "/healthz/ready")
+            status, _, _ = req("GET", "/__jac/auth/")
             if status == 200:
                 return True
         except (urllib.error.URLError, OSError):
@@ -870,44 +830,24 @@ def main() -> int:
     if not check("server ready within timeout", wait_ready()):
         return 2
 
-    status, ctype, raw = req("GET", "/", accept="text/html")
-    html = raw.decode(errors="replace")
-    check("GET / is the app shell", status == 200 and "text/html" in ctype
-          and "<title>Flowline</title>" in html, f"{status} {ctype}")
-    script = re.search(r'src="(/static/client\.js[^"]*)"', html)
-    if check("shell references the client bundle", script is not None):
-        status, ctype, js = req("GET", script.group(1))
-        check("client bundle is served", status == 200 and "javascript" in ctype
-              and len(js) > 100_000, f"{status} {ctype} {len(js)} bytes")
-    status, _, raw = req("GET", "/board", accept="text/html")
-    check("GET /board serves the shell (SPA fallback)",
-          status == 200 and "<title>Flowline</title>" in raw.decode(errors="replace"), str(status))
-    check_effects(html)
-
-    status, _, _ = req("POST", "/walker/ListProjects", {})
+    module = ENDPOINTS.get("ListProjects", "unknown")
+    status, _, _ = req("POST", f"/__jac/spawn/{SPACE}/{module}/ListProjects", {"fields": {}})
     check("anonymous walker call is 401", status == 401, str(status))
-    status, _, _ = req("GET", "/user/me")
-    check("anonymous /user/me is 401", status == 401, str(status))
+    status, _, _ = req("GET", "/__jac/auth/me")
+    check("anonymous /__jac/auth/me is 401", status == 401, str(status))
 
     tag = uuid.uuid4().hex[:10]
-    email = f"ci-{tag}@flowline-ci.invalid"
+    name = f"ci-{tag}"
     password = f"Pw-{tag}-Xy7!"
-    status, _, raw = req("POST", "/user/register", {
-        "identities": [{"type": "email", "value": email}],
-        "credential": {"type": "password", "password": password},
-        "profile": {"org_name": "CI Org"},
-    })
+    status, _, raw = req("POST", "/__jac/auth/register", {"username": name, "password": password})
     check("register", status in (200, 201), f"{status} {raw[:200]!r}")
-    status, _, raw = req("POST", "/user/login", {
-        "identity": {"type": "email", "value": email},
-        "credential": {"type": "password", "password": password},
-    })
+    status, _, raw = req("POST", "/__jac/auth/login", {"username": name, "password": password})
     payload = json.loads(raw) if raw else {}
-    TOKEN = str(find_key(payload, "token", "access_token") or "")
+    TOKEN = str(find_key(payload, "token") or "")
     if not check("login returns a token", status == 200 and bool(TOKEN), f"{status} {raw[:200]!r}"):
         return 1
-    status, _, raw = req("GET", "/user/me")
-    check("/user/me carries the org profile", status == 200 and b"CI Org" in raw, f"{status} {raw[:200]!r}")
+    status, _, raw = req("GET", "/__jac/auth/me")
+    check("/__jac/auth/me names the caller", status == 200 and name.encode() in raw, f"{status} {raw[:200]!r}")
 
     status, payload, reports = walker("ListProjects")
     rows = reports[0] if reports and isinstance(reports[0], list) else reports
@@ -915,7 +855,7 @@ def main() -> int:
 
     status, payload, reports = walker("SaveProject", {"name": "CI Project", "description": "smoke"})
     project = reports[0] if reports else {}
-    project_id = str(find_key(project, "id", "_jac_id") or "")
+    project_id = str(find_key(project, "id", "__jid") or "")
     check("SaveProject reports the project", status == 200 and bool(project_id), f"{status} {payload}")
 
     status, payload, reports = walker("ListProjects")
@@ -927,7 +867,7 @@ def main() -> int:
         "title": f"CI task {tag}", "priority": "High", "project_id": project_id,
     })
     task = reports[0] if reports else {}
-    task_id = str(find_key(task, "id", "_jac_id") or "")
+    task_id = str(find_key(task, "id", "__jid") or "")
     check("CreateTask reports the task", status == 200 and bool(task_id)
           and task.get("title") == f"CI task {tag}", f"{status} {payload}")
 
@@ -966,12 +906,12 @@ def main() -> int:
     titles_page = reports[0] if reports and isinstance(reports[0], list) else []
     check("ListTaskTitles reports id and title alone, in the working page's order",
           status == 200 and [t.get("id") for t in titles_page] == [row.get("id")]
-          and all(set(k for k in t if not k.startswith("_jac")) == {"id", "title"} for t in titles_page),
+          and all(set(k for k in t if not k.startswith("__j")) == {"id", "title"} for t in titles_page),
           f"{status} {payload}")
 
     status, payload, reports = walker("SaveMember", {"first_name": "Priya", "last_name": "Raman"})
     member = reports[0] if reports else {}
-    member_id = str(find_key(member, "id", "_jac_id") or "")
+    member_id = str(find_key(member, "id", "__jid") or "")
     check("SaveMember stores first and last name", status == 200 and member.get("first_name") == "Priya"
           and member.get("last_name") == "Raman" and member.get("name") == "Priya Raman", f"{status} {payload}")
 
@@ -1004,8 +944,7 @@ def main() -> int:
           and len(ws.get("roles", [])) == counts["ListRoles"],
           f"{ {k: len(ws.get(k, [])) for k in lists} } vs {counts}")
 
-    # The PR review service is its own app; colocated in CI, its own pod when
-    # deployed. The walker awaits a bridged function on it.
+    # The PR review service's modules, called in the server's own process.
     status, payload, reports = walker("CheckReviewService")
     answer = reports[0] if reports else {}
     check("CheckReviewService reaches the review service", status == 200 and answer.get("ok") is True

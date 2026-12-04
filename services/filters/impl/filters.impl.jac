@@ -85,7 +85,7 @@ impl SaveFilterSet.create with FilterSets entry {
             name=self.name, page=self.page, filters=kept, created_at=stamp, updated_at=stamp
         );
         on_attached(root, fresh);
-        report {"ok": True, "set": filter_set_view(fresh)};
+        report {"ok": True, "set": encode(filter_set_view(fresh))};
     }
     disengage;
 }
@@ -100,7 +100,7 @@ impl SaveFilterSet.update with FilterSet entry {
         here.name = self.name;
         here.filters = kept;
         here.updated_at = now_iso();
-        report {"ok": True, "set": filter_set_view(here)};
+        report {"ok": True, "set": encode(filter_set_view(here))};
     }
     disengage;
 }

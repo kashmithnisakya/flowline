@@ -26,3 +26,5 @@ docs/site/
 .venv-docs/
 __pycache__/
 plan-archive/
+# neojac build output
+dist/

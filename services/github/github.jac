@@ -1,3 +1,4 @@
+import from stdjac { encode }
 import re;
 
 glob INSTALL_WINDOW_MINUTES: float = 15.0,

@@ -1,4 +1,4 @@
-import from stdjac { RemoteError }
+import from stdjac { RemoteError, encode }
 import time;
 import logging;
 

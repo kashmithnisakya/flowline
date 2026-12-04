@@ -157,7 +157,7 @@ impl CompleteGithubInstall.finish with Root entry {
     target.status = "ok";
     target.connected_at = now_iso();
     bind_installation(self.installation_id, jid(here));
-    report {"ok": True, "connection": connection_view(target)};
+    report {"ok": True, "connection": encode(connection_view(target))};
 }
 
 impl DisconnectGithub.disconnect with Root entry {
@@ -961,7 +961,7 @@ impl SetRepoAutoSync.put with Root entry {
     if self.enabled {
         target.issue_cursor = "";
     }
-    report {"ok": True, "repo": repo_view(target)};
+    report {"ok": True, "repo": encode(repo_view(target))};
 }
 
 impl SetRepoAutoDone.put with Root entry {
@@ -971,7 +971,7 @@ impl SetRepoAutoDone.put with Root entry {
         disengage;
     }
     target.auto_done = self.enabled;
-    report {"ok": True, "repo": repo_view(target)};
+    report {"ok": True, "repo": encode(repo_view(target))};
 }
 
 impl SetRepoLabelSync.put with Root entry {
@@ -982,7 +982,7 @@ impl SetRepoLabelSync.put with Root entry {
     }
     target.label_sync = self.enabled;
     made = ensure_repo_labels(here, target.full_name) if self.enabled else 0;
-    report {"ok": True, "repo": repo_view(target), "labels": made};
+    report {"ok": True, "repo": encode(repo_view(target)), "labels": made};
 }
 
 impl SetRepoAutoClose.put with Root entry {
@@ -992,7 +992,7 @@ impl SetRepoAutoClose.put with Root entry {
         disengage;
     }
     target.auto_close = self.enabled;
-    report {"ok": True, "repo": repo_view(target)};
+    report {"ok": True, "repo": encode(repo_view(target))};
 }
 
 impl sync_context(holder: Root, c: any, token: str, stamp: str) -> SyncContext {

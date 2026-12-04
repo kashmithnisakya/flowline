@@ -31,7 +31,7 @@ impl due_runs(holder: Root, now: str) -> list[AgentRun] {
             }
         }
     }
-    due.sort(key=lambda (r: AgentRun) { jid(r); });
+    due.sort(key=lambda (r: AgentRun) { jid(r) });
     due.sort(key=lambda (r: AgentRun) { r.queued_at });
     return due;
 }
