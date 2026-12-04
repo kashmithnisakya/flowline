@@ -17,3 +17,29 @@ impl note_run(
         log.warning("ai metrics: " + str(e));
     }
 }
+
+impl allowed(said: str) -> bool {
+    password = os.environ.get("GRAFANA_ADMIN_PASSWORD") or "";
+    if not password or not said.startswith("Basic ") {
+        return False;
+    }
+    expected = base64.b64encode(("admin:" + password).encode()).decode();
+    return hmac.compare_digest(expected, said[6:].strip());
+}
+
+impl metrics(asked: Request) -> Response {
+    if not os.environ.get("GRAFANA_ADMIN_PASSWORD") {
+        return Response(status=404, ctype="text/plain", body=b"not found");
+    }
+    if not allowed(asked.headers.get("authorization", "")) {
+        return Response(
+            status=401,
+            ctype="text/plain",
+            body=b"unauthorized",
+            headers={"WWW-Authenticate": "Basic realm=\"metrics\""},
+        );
+    }
+    return Response(
+        status=200, ctype="text/plain; version=0.0.4; charset=utf-8", body=generate_latest()
+    );
+}
