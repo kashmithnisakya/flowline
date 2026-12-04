@@ -1,13 +1,16 @@
 @import "tailwindcss";
+@source "../components";
+@source "../pages";
+@source "../lib";
+@source "../main.jac";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
-/* NOTE: these tokens would live in their own file, but the jac client build
-   copies only styles/global.css into .jac/client/compiled/styles, so a
-   relative @import of a sibling stylesheet cannot resolve. They stay here as
-   the first block instead: still one source of truth, just not its own file.
+/* The @source lines above name the Jac sources Tailwind scans for class
+   names: the bundler's root is eco/web, so it finds none of them by itself.
+   A new top-level folder of pages or components needs a line here.
 */
 
 /* ---------------------------------------------------------------------------
@@ -19,10 +22,9 @@
    1. The design tokens below (--bg-*, --text-*, --accent, --status-*). These
       are what components should use.
    2. The shadcn names (--background, --card, --foreground ...), aliased to
-      them at the bottom. `components/ui/` is an import-only registry: it is
-      rewritten by `jac install --shadcn`, so it can never be edited. Aliasing
-      is how the registry primitives follow this palette without being
-      touched.
+      them at the bottom. `components/ui/` holds the shadcn primitives as
+      they came from the registry. Aliasing is how they follow this palette
+      without being edited.
 
    One collision is worth knowing about: shadcn's `--accent` means "hover
    surface", while the accent here is the brand orange. Setting --accent to

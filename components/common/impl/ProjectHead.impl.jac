@@ -1,0 +1,29 @@
+impl ProjectHead(
+    projects: list[Project], project: str, view: str, actions: any = None, children: any = None
+) -> JsxElement {
+    return <header className="flex flex-col gap-2.5 border-b pb-2.5">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <ProjectLine projects={projects} project={project} />
+            <nav aria-label="Project views" className="flex gap-0.5">
+                {
+                    for v in VIEWS {
+                        <Link
+                            key={v["key"]}
+                            to={v["to"]}
+                            aria-current={"page" if v["key"] == view else None}
+                            className={"inline-flex h-[30px] items-center rounded-md px-2.5 text-[13px] transition-colors " + ("bg-bg-selected font-medium text-text-primary" if v["key"] == view else "text-text-secondary hover:bg-bg-hover hover:text-text-primary")}
+                        >{v["label"]}</Link>
+                    }
+                }
+            </nav>
+            {
+                if actions {
+                    <div key="acts" className="ml-auto flex flex-wrap items-center gap-2">
+                        {actions}
+                    </div>
+                }
+            }
+        </div>
+        {children}
+    </header>;
+}
