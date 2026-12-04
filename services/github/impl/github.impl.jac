@@ -223,7 +223,12 @@ impl ListGithubRepos.browse with Root entry {
         );
     }
     rows.sort(key=lambda (r: GhRepoRow) { r.full_name });
-    report {"ok": True, "rows": rows, "page": page, "has_more": total > page * 100};
+    report {
+        "ok": True,
+        "rows": [repo_row_json(r) for r in rows],
+        "page": page,
+        "has_more": total > page * 100,
+    };
 }
 
 impl owned_full_name(holder: Root, repo_id: str) -> str {
@@ -497,9 +502,9 @@ impl stored_page(
     items: list[any] = stored.get("items") or [];
     synced = str(stored.get("synced_at") or "");
     rows: any = (
-        issue_rows(holder, full_name, items)
+        [issue_row_json(r) for r in issue_rows(holder, full_name, items)]
             if kind == "issues"
-            else pull_rows(holder, full_name, items)
+            else [pull_row_json(r) for r in pull_rows(holder, full_name, items)]
     );
     return {
         "ok": True,
@@ -533,9 +538,9 @@ impl live_page(
         keep_repo_list(repo_id, kind, state, raw, stamp);
     }
     rows: any = (
-        issue_rows(holder, full_name, raw)
+        [issue_row_json(r) for r in issue_rows(holder, full_name, raw)]
             if kind == "issues"
-            else pull_rows(holder, full_name, raw)
+            else [pull_row_json(r) for r in pull_rows(holder, full_name, raw)]
     );
     return {
         "ok": True,
@@ -673,7 +678,9 @@ impl SearchRepoItems.search with Root entry {
     }
     report {
         "ok": True,
-        "rows": pr_rows if pulls else issue_rows,
+        "rows": [pull_row_json(r) for r in pr_rows]
+            if pulls
+            else [issue_row_json(r) for r in issue_rows],
         "page": page,
         "has_more": total > page * PAGE_SIZE,
     };
@@ -947,7 +954,7 @@ impl CreateIssueFromTask.push with Task entry {
     record_task_event(
         holder, here, "Opened GitHub issue " + full_name + " #" + str(here.gh_issue_number), stamp
     );
-    report {"ok": True, "task": here.to_view()};
+    report {"ok": True, "task": encode(here.to_view())};
     disengage;
 }
 
@@ -1860,5 +1867,39 @@ impl sync_summary(
         "has_more": has_more,
         "failure": failure,
         "last_sync_at": last_sync_at,
+    };
+}
+
+impl repo_row_json(r: GhRepoRow) -> dict[str, any] {
+    return {
+        "full_name": r.full_name,
+        "private": r.private,
+        "description": r.description,
+        "attached": r.attached,
+    };
+}
+
+impl issue_row_json(r: GhIssueRow) -> dict[str, any] {
+    return {
+        "number": r.number,
+        "title": r.title,
+        "state": r.state,
+        "labels": r.labels,
+        "assignee": r.assignee,
+        "html_url": r.html_url,
+        "already_imported": r.already_imported,
+        "imported_task_id": r.imported_task_id,
+    };
+}
+
+impl pull_row_json(r: GhPrRow) -> dict[str, any] {
+    return {
+        "number": r.number,
+        "title": r.title,
+        "state": r.state,
+        "author": r.author,
+        "html_url": r.html_url,
+        "linked_task_id": r.linked_task_id,
+        "updated_at": r.updated_at,
     };
 }

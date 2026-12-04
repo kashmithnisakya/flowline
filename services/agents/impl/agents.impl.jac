@@ -248,7 +248,7 @@ impl RetryRun.retry with AgentRun entry {
     here.finished_at = "";
     settle_run_task(root, here, stamp);
     note_queued(jid(root), stamp);
-    report {"ok": True, "run": agent_run_view(here)};
+    report {"ok": True, "run": encode(agent_run_view(here))};
     disengage;
 }
 
@@ -263,7 +263,7 @@ impl CancelRun.cancel with AgentRun entry {
     here.lease_until = "";
     here.finished_at = stamp;
     settle_run_task(root, here, stamp);
-    report {"ok": True, "run": agent_run_view(here)};
+    report {"ok": True, "run": encode(agent_run_view(here))};
     disengage;
 }
 

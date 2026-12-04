@@ -77,6 +77,9 @@ def trim_pull(item: dict[str, any]) -> dict[str, any];
 def issue_rows(holder: Root, full_name: str, raw: list[any]) -> list[GhIssueRow];
 
 def pull_rows(holder: Root, full_name: str, raw: list[any]) -> list[GhPrRow];
+def repo_row_json(r: GhRepoRow) -> dict[str, any];
+def issue_row_json(r: GhIssueRow) -> dict[str, any];
+def pull_row_json(r: GhPrRow) -> dict[str, any];
 def keep_repo_list(repo_id: str, kind: str, state: str, raw: list[any], stamp: str);
 def stored_page(
     holder: Root, repo_id: str, full_name: str, kind: str, state: str
