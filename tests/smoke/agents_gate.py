@@ -95,6 +95,15 @@ def queue_suite():
     steps = flow_steps()
     check("with AI on, In review carries Code review and Building nothing",
           steps.get("In review", {}).get("ai") == ["Code review"] and steps.get("Building", {}).get("ai") == [], steps)
+
+    # Before any run is queued: the runner skips an open run it claims while
+    # its responsibility is off, and a tick can fall between these calls.
+    off = walker("CreateTask", {"title": "Responsibility off", "project_id": pid, "step_id": bid})
+    off = update(off, pr_link=f"https://github.com/{REPO}/pull/8")
+    walker("SaveResponsibility", {"responsibility_id": resp_id, "enabled": False, "on_steps": [rid]})
+    move(off["id"], rid)
+    check("a switched-off responsibility queues nothing", runs(off["id"]) == [], runs(off["id"]))
+    walker("SaveResponsibility", {"responsibility_id": resp_id, "enabled": True, "on_steps": [rid]})
     landed_view = move(tid, rid)
     check("  and the move's reported row says AI review queued", landed_view.get("ai_state") == "queued", landed_view)
     queued = runs(tid)
@@ -117,13 +126,6 @@ def queue_suite():
     move(plain["id"], rid)
     check("a task with no PR is skipped", runs(plain["id"]) == []
           and any("skipped: no linked pull request" in a for a in task_log(plain["id"])), task_log(plain["id"]))
-
-    off = walker("CreateTask", {"title": "Responsibility off", "project_id": pid, "step_id": bid})
-    off = update(off, pr_link=f"https://github.com/{REPO}/pull/8")
-    walker("SaveResponsibility", {"responsibility_id": resp_id, "enabled": False, "on_steps": [rid]})
-    move(off["id"], rid)
-    check("a switched-off responsibility queues nothing", runs(off["id"]) == [], runs(off["id"]))
-    walker("SaveResponsibility", {"responsibility_id": resp_id, "enabled": True, "on_steps": [rid]})
 
     other = walker("CreateTask", {"title": "Somewhere else", "project_id": pid, "step_id": rid})
     other = update(other, pr_link=f"https://github.com/{REPO}/pull/9")
