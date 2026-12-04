@@ -27,12 +27,7 @@ SETTLED = ("done", "failed", "skipped", "cancelled")
 
 
 def reports(name, body=None):
-    status, raw = req(wg.BASE, "POST", f"/walker/{name}", body or {})
-    try:
-        data = json.loads(raw).get("data") or {}
-    except ValueError:
-        return []
-    return data.get("reports") or []
+    return wg.spawn(name, body)[1]
 
 
 def runs(task_id):
@@ -366,11 +361,15 @@ def runner_suite():
 
 
 def server_workers():
-    # A `jac run` whose parent is one too; the supervisor respawns it.
-    found = subprocess.run(["pgrep", "-f", "^jac run"], capture_output=True, text=True).stdout.split()
-    parent = {p: subprocess.run(["ps", "-o", "ppid=", "-p", p], capture_output=True, text=True).stdout.strip()
-              for p in found}
-    return [int(p) for p in found if parent[p] in parent]
+    # neojac serves an app from one process, with nothing above it to start it
+    # again: whatever runs the app does that. FLOWLINE_GATE_RESTART names the
+    # command that starts the server this gate was given; with it, the gate
+    # kills the server mid review and starts it again.
+    if not os.environ.get("FLOWLINE_GATE_RESTART"):
+        return []
+    port = wg.BASE.rsplit(":", 1)[-1].strip("/")
+    found = subprocess.run(["lsof", "-ti", f"tcp:{port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout.split()
+    return [int(p) for p in found]
 
 
 def agent_suite():
@@ -384,7 +383,7 @@ def agent_suite():
     check("agent: connect GitHub", connect(AGENT_INST).get("ok"))
     pid = project()
     other = walker("SaveProject", {"name": "Elsewhere"})
-    other_pid = other.get("id") or other.get("_jac_id") or ""
+    other_pid = other.get("id") or other.get("__jid") or ""
     role = walker("SaveRole", {"name": "Engineer"}).get("role", {})
     bid = walker("SaveStep", {"name": "Building", "kind": "active", "owner": "Developer"}).get("id", "")
     rid = walker("SaveStep", {"name": "In review", "kind": "handoff", "owner": "Engineer"}).get("id", "")
@@ -465,12 +464,19 @@ def worker_death_suite(landed):
     while time.time() < deadline and (runs(e) or [{}])[0].get("status") != "running":
         time.sleep(0.5)
     victims = server_workers()
-    if not check("runner: a review is running and the server's workers are found",
-                 (runs(e) or [{}])[0].get("status") == "running" and bool(victims), (runs(e), victims)):
+    if not victims:
+        print("skip runner: killing the server mid review needs FLOWLINE_GATE_RESTART")
+        settle(e, 1, 150)
+        return
+    if not check("runner: a review is running and the server is found",
+                 (runs(e) or [{}])[0].get("status") == "running", (runs(e), victims)):
         return
     for pid in victims:
         os.kill(pid, signal.SIGKILL)
-    check("  and the workers come back", wg.wait_ready())
+    time.sleep(1)
+    subprocess.Popen(os.environ["FLOWLINE_GATE_RESTART"], shell=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    check("  and the server comes back", wg.wait_ready())
     rows = settle(e, 1, 150)
     posted = [c for c in wg.stub_calls(INST) if c[0] == "POST" and "/pulls/19/reviews" in c[1]]
     check("runner: a run whose workers died is taken back and finished once",

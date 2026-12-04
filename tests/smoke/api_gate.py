@@ -19,6 +19,16 @@ BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000").rstrip("/
 READY_TIMEOUT = 600
 TOKEN = ""
 FAILS: list[str] = []
+# The accounts plugin takes 10 registrations from one client address in 15
+# minutes, and a gate makes more. The server is started with
+# JAC_TRANSPORT_CLIENT_HEADER=x-gate-client, so each account this gate makes
+# comes from an address of its own.
+CLIENT = "10.0.0.1"
+
+
+def new_client():
+    global CLIENT
+    CLIENT = "10." + ".".join(str(b) for b in uuid.uuid4().bytes[:3])
 
 REPO = Path(__file__).resolve().parents[2]
 SPACE = "api"
@@ -48,6 +58,7 @@ def req(method, path, body=None, accept="application/json"):
         data = json.dumps(body).encode()
     if TOKEN:
         headers["Authorization"] = f"Bearer {TOKEN}"
+    headers["X-Gate-Client"] = CLIENT
     r = urllib.request.Request(BASE + path, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(r, timeout=90) as resp:
@@ -635,6 +646,7 @@ def history_store_suite(project_id, member_id):
 def sign_up(tag):
     # A second account for the tenant checks: its token, or "" on failure.
     name, password = f"ci-{tag}", f"Pw-{tag}-Xy7!"
+    new_client()
     req("POST", "/__jac/auth/register", {"username": name, "password": password})
     _, _, raw = req("POST", "/__jac/auth/login", {"username": name, "password": password})
     return str(find_key(json.loads(raw) if raw else {}, "token") or "")
@@ -838,6 +850,7 @@ def main() -> int:
 
     tag = uuid.uuid4().hex[:10]
     name = f"ci-{tag}"
+    new_client()
     password = f"Pw-{tag}-Xy7!"
     status, _, raw = req("POST", "/__jac/auth/register", {"username": name, "password": password})
     check("register", status in (200, 201), f"{status} {raw[:200]!r}")
