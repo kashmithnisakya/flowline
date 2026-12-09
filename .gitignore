@@ -26,3 +26,11 @@ docs/site/
 .venv-docs/
 __pycache__/
 plan-archive/
+# neojac build output
+dist/
+eco/jac/
+deploy/postgres/eco/
+# written by neojac install from jac.toml
+/eco/web/package.json
+/eco/web/package-lock.json
+/eco/web/node_modules/
